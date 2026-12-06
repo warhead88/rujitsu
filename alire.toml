@@ -1,0 +1,10 @@
+name = "rujitsu"
+description = "Formally verified Ada SPARK compiler for the D800 TX19A and FR80 CPUs"
+version = "1.0.0"
+licenses = "Apache-2.0"
+authors = ["warhead88"]
+maintainers = ["warhead88 <warhead88@users.noreply.github.com>"]
+maintainers-logins = ["warhead88"]
+website = "https://github.com/warhead88/rujitsu"
+executables = ["rujitsu_cli"]
+project-files = ["rujitsu.gpr"]

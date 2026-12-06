@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Matte dark graphite background -->
+  <rect width="1024" height="1024" fill="#15171B"/>
+
+  <!-- Subtle architectural hairline frame -->
+  <rect x="64" y="64" width="896" height="896" rx="44" fill="none" stroke="#22262E" stroke-width="2.5"/>
+
+  <!-- Minimalist geometric "R" monogram locked to a strict 384x512 optical box (x=320..704, y=256..768):
+       - Stem & circular bowl in cold titanium white (#F2F4F7), stroke width 96
+       - Detached diagonal leg in precision crimson red (#E1262D), aligned flush with the outer arc edge
+       - Uniform 36px negative-space cuts (stem-to-waist & waist-to-leg) -->
+  <g>
+    <!-- Left vertical stem (x=320..416, y=256..768) -->
+    <rect x="320" y="256" width="96" height="512" fill="#F2F4F7"/>
+
+    <!-- Upper circular bowl (outer radius 148 -> right edge 556+148=704; inner radius 52) -->
+    <path d="M 416 256
+             L 556 256
+             A 148 148 0 0 1 556 552
+             L 452 552
+             L 452 456
+             L 556 456
+             A 52 52 0 0 0 556 352
+             L 416 352
+             Z"
+          fill="#F2F4F7"/>
+
+    <!-- Detached red diagonal leg: starts 36px below bowl (y=588), ends flush at x=704, y=768 -->
+    <polygon points="484,588 594,588 704,768 594,768" fill="#E1262D"/>
+  </g>
+</svg>

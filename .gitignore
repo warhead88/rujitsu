@@ -1,0 +1,11 @@
+obj/
+bin/
+alire/
+config/
+examples/build/
+*.o
+*.ali
+*.bexch
+*.stderr
+*.stdout
+.DS_Store

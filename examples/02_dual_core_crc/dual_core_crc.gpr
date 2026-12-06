@@ -1,0 +1,6 @@
+project Dual_Core_CRC is
+   for Languages use ("Ada");
+   for Source_Dirs use (".");
+   for Object_Dir use "../build/proof/02_dual_core_crc";
+   for Create_Missing_Dirs use "True";
+end Dual_Core_CRC;
