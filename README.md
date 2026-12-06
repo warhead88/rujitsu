@@ -244,7 +244,7 @@ All three projects pass `gnatprove --mode=all --level=2 --checks-as-errors=on` w
 Rujitsu's **Fujitsu FR80** backend (`--target fr80 --opt`) has been executed and verified directly on **real Nikon D800 (EXPEED 3 / Fujitsu FR80) silicon** in volatile SDRAM (zero NOR flash writes, clean return to host OS):
 
 - **FR80 ISA, ABI & optimizer silicon suite** (`96 / 96` GNATprove checks on host and 32-bit BE target properties, `6,916` B FR80 image, `2.65 ms` runtime): **10 / 10** sub-tests matched both the FR80 emulator and native reference bit-for-bit across 32-bit arithmetic/wraparound, `MUL`/`MOV MDL`, division/modulo, signed/unsigned compact 2-byte branches, big-endian 8/16/32-bit memory accesses, 6-parameter nested `CALL`/`RET` frames, `out`/`in out` 32-round `--opt` hot-VReg loops, `CRC-16/CCITT` (`"123456789"` = `0x29B1`), overflow-safe range checks, and 16-element array sorting.
-- **Live 640×480 rear-LCD YUV422 renderer** (`132 / 132` GNATprove checks, `3,686` B code + `263` B `.rodata`, ~24M FR80 instructions, `159.2 ms` across all four Layer-1 ring buffers): rendered the black background, gold accent bars, and three-color bitmap text directly onto the camera's physical rear TFT display shown above.
+- **Live 640×480 rear-LCD YUV422 renderer** (`36 / 36` GNATprove checks, `3,686` B code + `263` B `.rodata`, ~24M FR80 instructions, `159.2 ms` across all four Layer-1 ring buffers): rendered the black background, gold accent bars, and three-color bitmap text directly onto the camera's physical rear TFT display shown above.
 
 ---
 
@@ -254,7 +254,7 @@ Rujitsu's **Fujitsu FR80** backend (`--target fr80 --opt`) has been executed and
 |---|---|---|
 | Compiler & frontend proof | **4,022 / 4,022 proved (0 warnings)** | GNATprove FSF 16.1.0 (`cvc5`, `z3`, `--checks-as-errors=on`) |
 | ISA codecs & IR verifier | **SPARK Gold** | `Decode(Encode(I)) = I`, whitelist containment, structural CFG invariants |
-| Real Fujitsu FR80 silicon | **10 / 10 bit-exact + live 640×480 LCD** | Volatile SDRAM execution on Nikon D800 (EXPEED 3), `228 / 228` SPARK checks |
+| Real Fujitsu FR80 silicon | **10 / 10 bit-exact + live 640×480 LCD** | Volatile SDRAM execution on Nikon D800 (EXPEED 3), `132 / 132` SPARK checks (`96` probe + `36` LCD) |
 | Standalone examples | **39 / 39 proved**, 7 emulator runs | `make examples` + TX19A/FR80 differential execution |
 | IR optimizer (`--opt`) | IR **−57.1%** (126 → 54), TX19A **−37.2%**, FR80 **−43.2%** | `rujitsu_opt_selftest` + 104 differential runs |
 | Compact FR80 branches + hot-VReg RA | **178** 2-byte branches, **−956 B**, **−52,041 cycles** | Boot & CRC corpus on TX19A/FR80 cores |
