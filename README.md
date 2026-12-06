@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="Ada SPARK Silver+ / Gold" src="https://img.shields.io/badge/Ada_SPARK-Silver%2B_%2F_Gold-6C3483">
-  <img alt="4,020 of 4,020 checks proved" src="https://img.shields.io/badge/GNATprove-4%2C020_%2F_4%2C020_proved_(0_warnings)-1E8449">
+  <img alt="4,022 of 4,022 checks proved" src="https://img.shields.io/badge/GNATprove-4%2C022_%2F_4%2C022_proved_(0_warnings)-1E8449">
   <img alt="Targets TX19A and FR80" src="https://img.shields.io/badge/targets-TX19A_%2B_FR80-B9770E">
   <img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue">
 </p>
@@ -108,7 +108,7 @@ not a claim of behaviour on a physical D800.
   fields** (`for Reg use record ... at ... range ...`).
 - Static `.rodata`, `.data` and `.bss` globals; a generated startup stub copies initialized
   data, zeroes `.bss` and calls the entry function. `--data-base` selects the RAM base.
-- Volatile MMIO objects with `Address`/`Import`; 8/16/32-bit accesses; `in`, `out` and
+- Volatile MMIO objects with `Address`/`Import`/`Alignment => N`; 8/16/32-bit accesses; `in`, `out` and
   `in out` scalar parameters.
 - `if`/`elsif`/`else`, `case` with `others`, `while`/`for` loops, `exit`, `return`,
   procedure calls and expression functions.
@@ -129,7 +129,7 @@ not a claim of behaviour on a physical D800.
   `file:line:col: error: CODE - message` diagnostics.
 - **Both ABIs.** TX19A o32 scalar ABI with `$a0..$a3`/`$v0`; FR80 `r4..r7`/`r4`; stack
   alignment and caller/callee-saved discipline are enforced by the code generators.
-- **Full compiler proof.** **4,020 / 4,020** GNATprove checks proved with **0 warnings** across the entire compiler and frontend.
+- **Full compiler proof.** **4,022 / 4,022** GNATprove checks proved with **0 warnings** across the entire compiler and frontend.
 
 ### Language scope
 
@@ -164,7 +164,7 @@ make install PREFIX="$HOME/.local"
 `make prove` ends with:
 
 ```text
-Success: all checks proved (4020 checks).
+Success: all checks proved (4022 checks).
 ```
 
 `make examples` proves the three example projects (11, 16 and 12 checks) and writes
@@ -335,7 +335,7 @@ make examples
 
 | Area | Result | How it is checked |
 |---|---|---|
-| Compiler and frontend | **4,020 / 4,020** checks proved (**0 warnings**) | GNATprove FSF 16.1.0, `--mode=all --proof=per_check`, cvc5 + z3, 15 s timeout, `--checks-as-errors=on` |
+| Compiler and frontend | **4,022 / 4,022** checks proved (**0 warnings**) | GNATprove FSF 16.1.0, `--mode=all --proof=per_check`, cvc5 + z3, 15 s timeout, `--checks-as-errors=on` |
 | Instruction encoders/decoders | Gold: `Decode(Encode(I)) = I` and whitelist containment | TX19A and FR80 ISA packages |
 | IR verifier | Gold: accepted modules satisfy the structural and call-order predicate | `Rujitsu_IR_Verify` |
 | Examples | **39** checks (11 + 16 + 12), **7** CpuProbe runs | `make examples`; modeled TX19A/FR80 cores |

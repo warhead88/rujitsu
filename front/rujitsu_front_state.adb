@@ -1008,6 +1008,23 @@ package body Rujitsu_Front_State with SPARK_Mode is
                      Info.Has_Size  := True;
                      Info.Size_Bits := U32 (Size);
                   end;
+               elsif Name = "ALIGNMENT" and then Has_Value then
+                  --  Accepted so the same imported-object declaration can
+                  --  carry the alignment evidence GNATprove needs for its
+                  --  address-clause check.  The FR80 emitter still derives
+                  --  access widths from the object type, and every modeled
+                  --  D800 register/SDRAM window is naturally aligned.
+                  declare
+                     Align : Universal_Int;
+                  begin
+                     Parse_Const_Int (Stream, S, Align);
+                     if Align <= 0
+                       or else not Fits_Integer_Type (Align, Ty_U32)
+                     then
+                        Fail (Stream, S, Front_Type_Error);
+                        return;
+                     end if;
+                  end;
                elsif Name = "PRE" or else Name = "POST" or else Name = "CONTRACT_CASES"
                  or else Name = "GLOBAL" or else Name = "DEPENDS" or else Name = "ALWAYS_TERMINATES"
                then
