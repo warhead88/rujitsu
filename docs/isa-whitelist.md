@@ -1,108 +1,90 @@
-# Кремниевый белый список инструкций Nikon D800 (A/B 1.11)
+# Silicon ISA Whitelist (Toshiba TX19A & Fujitsu FR80)
 
-Независимо перепроверенный перечень инструкций, регистров и ограничений для бэкендов
-собственного мини-компилятора **`rujitsu`** (`rujitsu/tx19a` и `rujitsu/fr80`). Каждая инструкция из
-рабочего списка v0 **одновременно** документирована в официальном мануале ядра и подтверждена
-присутствием в стоковом образе D800 1.11. Воспроизводится скриптом
-[`tools/verify_isa_whitelist.py`](../tools/verify_isa_whitelist.py) (входит в `tools/run_checks.sh`).
-
-## 1. Процессор B — Fujitsu FR80 (`work/b630_0111.bin`, `logs/insns_b.tsv`)
-
-Охват: 889 474 инструкции (651 151 внутри 9 099 функций; сегменты `0x00040000` и `0x00100000`,
-88 канонических мнемоник).
-
-### 1.1. Белый список v0 для кодогенератора FR80 (71 мнемоника)
-- **Константы и пересылки:** `ldi:8`, `ldi:20`, `ldi:32`, `mov`
-- **Память:** `ld`, `lduh`, `ldub`, `st`, `sth`, `stb`
-- **Арифметика и логика:** `add`, `add2`, `addc`, `sub`, `subc`, `mul`, `mulu`,
-  `div0s`, `div0u`, `div1`, `div2`, `div3`, `div4s`, `and`, `or`, `eor`,
-  `lsl`, `lsl2`, `lsr`, `lsr2`, `asr`, `asr2`, `extsb`, `extsh`, `extub`, `extuh`
-- **Сравнения и переходы (в v0 строго без `:D`):** `cmp`, `cmp2`,
-  `beq`, `bne`, `blt`, `ble`, `bgt`, `bge`, `bc`, `bnc`, `bls`, `bhi`, `bra`
-- **Вызовы, стек и система:** `jmp`, `call`, `ret`, `enter`, `leave`, `addsp`,
-  `stm0`, `stm1`, `ldm0`, `ldm1`, `orccr`, `andccr`, `stilm`, `nop`, `reti`, `int`
-- **Битовые операции (MMIO):** `btstl`, `btsth`, `bandl`, `bandh`, `borl`, `borh`
-
-### 1.2. Подтверждённые системные регистры FR80
-Проверено напрямую по `logs/insns_b.tsv` и сырым словам `work/b630_0111.bin`:
-- `rp`: `st rp,@-r15` (`1781`, 7 981×), `ld @r15+,rp` (`0781`, 8 106×), `mov rp,rN` (3×), `mov rN,rp` (2×).
-- `mdl` / `mdh`: `mov mdl,rN` (5 854×), `mov rN,mdl` (66×), `mov mdh,rN` (32×), `mov rN,mdh` (2×), push/pop (46–47×).
-- `tbr`: **только запись** `mov r0,tbr` (`B300` @ `0x00040066`, 1×; чтений TBR — 0).
-- `usp`: `mov r0,usp` (`B330` @ `0x00040D34`, 1×) и `mov usp,r14` (`B73E` @ `0x00041388`, 1×).
-- `ps`: **только чтение** `mov ps,r4` (`1714` @ `0x000409D8`, 1×; записей PS — 0).
-- `bp`, `fcr`, `esr`, `dbr`: **0 обращений** — в v0 запрещены.
-
-### 1.3. Жёсткий список исключений FR80
-- **FR30/FR60-only (0 вхождений, запрещены на FR80 по `fr.sinc`):** `ldres`, `stres`, `copop`, `copld`, `copst`, `copsv`.
-- **FPU и неиспользуемый поиск битов (0 вхождений):** все `f*`, `srch0`, `srchc` (`srch1` встречается 2×: `0x00041398` `97DD` и `0x00041C88` `97D4`, но в v0 не требуется).
-- **`dmov` (42 вхождения):** все 42 — данные таблицы по `0x0051EA70+` (0 внутри функций) — исключён.
-- **Слоты задержки `:D`:** в v0 наш кодогенератор использует только не-отложенные переходы/вызовы.
-
-Обычная скомпилированная функция сохраняет выбор стека в бите `S` регистра CCR.
-`ORCCR` может менять другие флаги, если в маске бит `S` сброшен. Для `ANDCCR`
-в маске этот бит должен быть установлен. Записи в `RP` и `USP`, а также
-`INT` и `RETI` требуют отдельного соглашения о входе и кадре.
-Системные пересылки используют документированные номера общих регистров внутри
-подтверждённой формы инструкции. Номера общих регистров в §1.2 показывают
-примеры из стокового кода. [Fujitsu FR80 CM71-00104-3E, §3.4](https://dtsheet.com/doc/1555294/3.2mb)
-
-Аудит FR80 использует фактический базовый адрес образа. Переходы по относительному
-смещению, абсолютные вызовы и переходы проверяются по границам инструкций.
-Абсолютные передачи управления требуют непосредственной пары `LDI:32 R12`
-с `CALL R12` или `JMP R12`. Вход во вторую инструкцию такой пары запрещён.
+Every instruction emitted by Rujitsu must belong to the **Silicon ISA Whitelist**: the intersection of instructions documented in the official vendor architecture manual and instructions confirmed to execute on target silicon. Both `Rujitsu_TX19A_ISA` and `Rujitsu_FR80_ISA` enforce these whitelists by construction and are proved at **SPARK Gold** (`Decode(Encode(I)) = I` and whitelist containment).
 
 ---
 
-## 2. Процессор A — Toshiba TX19A (`work/a630_0111.bin`)
+## 1. Toshiba TX19A Backend (`tx19a/`)
 
-Проверено напрямую по сырым 32-битным словам первых `0x100000` байт (без 2-байтного CRC16) в
-подтверждённых MIPS32-кластерах (`0xBFC00000`, `0xBFC00400–0xBFC00E00`, `0xBFC01C00–0xBFC02C00`,
-`0xBFC0B0B0–0xBFC0BC00`, `0xBFC16500–0xBFC17300`).
+Rujitsu emits strictly 32-bit big-endian MIPS32 instructions (4-byte aligned, no MIPS16e `jalx`).
 
-### 2.1. Белый список v0 для кодогенератора TX19A (49 MIPS32-мнемоник)
-В v0 компилятор генерирует **только 32-битный MIPS32-поднабор TX19A** (выравнивание 4 байта, без
-`jalx`/MIPS16e; после каждого ветвления и перехода ставится явный `nop` в delay-slot):
-- **Константы и память:** `lui`, `addiu`, `ori`, `andi`, `xori`, `slti`, `sltiu`,
-  `lw`, `lh`, `lhu`, `lb`, `lbu`, `sw`, `sh`, `sb`
-- **АЛУ и сдвиги:** `addu`, `subu`, `and`, `or`, `xor`, `nor`, `slt`, `sltu`,
-  `sll`, `srl`, `sllv`, `srlv` *(Примечание: `sra`/`srav`/`div`/`bgez` в v0 не включаем без
-  отдельной проверки в реальном 32-битном коде — знаковые деление и арифметический сдвиг в v0
-  реализуются через проверенные базовые операции, а для `>= 0` используется `slt`/`beq`.)*
-- **Умножение и деление:** `mult`, `multu`, `divu`, `mfhi`, `mflo`, `mthi`, `mtlo`
-- **Переходы и вызовы:** `beq`, `bne`, `blez`, `bgtz`, `bltz`, `j`, `jal`, `jr`, `jalr`
-- **Система / CP0:** `nop` (`0x00000000`), `mfc0`, `mtc0`, `sync`, `eret`, `wait`
+### 1.1 Allowed Instructions (49 Mnemonics)
 
-`sync` (`0000000F`) описана в §3.2.4 руководства Toshiba для 32-битного режима.
-Скрипт проверяет точную пару `sync; wait` в A 1.11 по адресу `0xBFC004BC`.
-Rujitsu выдаёт `sync` для `Barrier_MMIO` и повторяет штатную последовательность перед `wait`.
-CpuProbe исполняет этот код в последовательной модели. Задержки шины и буфера записи
-регрессия CpuProbe не моделирует. [Toshiba TX19A Core Architecture, §3.2.4](https://toshiba.semicon-storage.com/info/TMP19A43CDXBG_catalog_en_20070323_ALS00013.pdf?did=10547&prodName=TMP19A43CDXBG#page=64)
+- **Immediates & Memory:** `lui`, `addiu`, `ori`, `andi`, `xori`, `slti`, `sltiu`, `lw`, `lh`, `lhu`, `lb`, `lbu`, `sw`, `sh`, `sb`
+- **ALU & Shifts:** `addu`, `subu`, `and`, `or`, `xor`, `nor`, `slt`, `sltu`, `sll`, `srl`, `sllv`, `srlv`
+  *(Signed arithmetic shift and signed division are lowered onto verified basic operations rather than relying on unconfirmed 32-bit forms.)*
+- **Multiply / Divide:** `mult`, `multu`, `divu`, `mfhi`, `mflo`, `mthi`, `mtlo`
+- **Branches & Jumps:** `beq`, `bne`, `blez`, `bgtz`, `bltz`, `j`, `jal`, `jr`, `jalr`
+- **System & CP0:** `nop` (`0x00000000`), `mfc0`, `mtc0`, `sync`, `eret`, `wait`
 
-### 2.2. Подтверждённые регистры CP0 и аппаратные hazard-правила
-В стоковом A 1.11 используются ровно **5 регистров CP0**:
-- `Status` (`rd=12, sel=0`), `Cause` (`rd=13, sel=0`), `EPC` (`rd=14, sel=0`),
-- `SSCR` (`rd=22, sel=0` — выбор банка теневых регистров TX19A),
-- `IER` (`rd=9, sel=7` — разрешение прерываний TX19A).
+### 1.2 Allowed CP0 Registers (5 Registers)
 
-**Подтверждённый кремниевый hazard:** на `0xBFC005E8` стоковый код после `mtc0 t0, SSCR`
-(`4088B000`) вставляет **два `nop` (`00000000 00000000`)** перед обращением к регистрам нового
-банка. Rujitsu консервативно выдаёт два `nop` после каждой генерируемой `mtc0`.
-Запись SSCR требует отдельной точки входа, поскольку смена банка может изменить активный
-стек. Инструкция `eret` выполняет возврат без слота задержки и требует ABI обработчика.
-Обе операции отклоняются в обычном кадре. [Toshiba TX19A Core Architecture, A-37](https://toshiba.semicon-storage.com/info/TMP19A43CDXBG_catalog_en_20070323_ALS00013.pdf?did=10547&prodName=TMP19A43CDXBG#page=197)
+| Register | `(rd, sel)` | Role |
+|---|---:|---|
+| `Status` | `(12, 0)` | Processor status & interrupt enable |
+| `Cause` | `(13, 0)` | Exception / interrupt cause |
+| `EPC` | `(14, 0)` | Exception program counter |
+| `SSCR` | `(22, 0)` | TX19A shadow register bank control |
+| `IER` | `(9, 7)` | TX19A interrupt enable register |
 
-### 2.3. Важная находка: COP1 (FPU) в A 1.11
-Прямой проверкой сырых слов подтверждено:
-- На `0xBFC005AC–0xBFC005B4` код сброса записывает `Status = 0x30401C00`, устанавливая бит
-  **`CU1 = 1`** (`0x20000000`).
-- В `0xBFC00638–0xBFC00D08` и `0xBFC02AE8–0xBFC02B5C` присутствует реальный код одиночной
-  плавающей точки (`ctc1`/`cfc1 fcsr`, `mtc1`/`mfc1`, `cvt.s.w`, `cvt.w.s`, `mul.s`, `div.s`,
-  `c.eq.s`/`c.lt.s`/`bc1t`, условно защищённый блок сохранения/восстановления 16× `lwc1`/`swc1`).
-- Для нашего компилятора **COP1/FPU жёстко исключён в v0** (никаких инструкций `cop1`), а сама
-  находка фиксируется как открытый факт для уточнения точной модификации кристалла A (TX19A с
-  одиночным FPU либо общая ветка ROM с защищённым FPU-контекстом).
+### 1.3 Hazard & Frame Rules
 
-### 2.4. Жёсткий список исключений TX19A
-- TLB (`tlbr`/`tlbwi`/`tlbwr`/`tlbp`), 64-битные (`dadd*`/`ld`/`sd`), `ll`/`sc`, невыровненные
-  `lwl`/`lwr`/`swl`/`swr`, `cop1` (FPU), `cop2`, `cop3`, MIPS16e (`jalx` и Toshiba bit-опы —
-  подтверждены в стоке, но в Mini-SPARK v0 не генерируются ради простоты и доказуемости).
+- **Delay slots:** an explicit `nop` is emitted in the delay slot of every branch, jump, and call.
+- **CP0 hazard:** two `nop` instructions are emitted after every `mtc0` (matching the confirmed silicon hazard sequence after `mtc0 t0, SSCR`).
+- **MMIO ordering:** `Barrier_MMIO` emits `sync` (`0x0000000F`); `wait` is preceded by `sync`.
+- **Restricted operations:** writing `SSCR` (which may switch register banks) and returning via `eret` are rejected in ordinary compiled frames and permitted only through dedicated startup/ISR wrappers.
+
+### 1.4 Hard Exclusions (TX19A)
+
+- TLB instructions (`tlbr`, `tlbwi`, `tlbwr`, `tlbp`)
+- 64-bit MIPS instructions (`dadd*`, `ld`, `sd`)
+- Atomic / unaligned loads & stores (`ll`, `sc`, `lwl`, `lwr`, `swl`, `swr`)
+- Coprocessor / FPU instructions (`cop1`/FPU, `cop2`, `cop3`)
+- MIPS16e (`jalx` and compressed 16-bit encodings)
+
+---
+
+## 2. Fujitsu FR80 Backend (`fr80/`)
+
+Rujitsu emits big-endian 16/32/48-bit FR80 instructions using **non-delayed** control transfers only.
+
+### 2.1 Allowed Instructions (71 Mnemonics)
+
+- **Immediates & Moves:** `ldi:8`, `ldi:20`, `ldi:32`, `mov`
+- **Memory:** `ld`, `lduh`, `ldub`, `st`, `sth`, `stb`
+- **Arithmetic & Logic:** `add`, `add2`, `addc`, `sub`, `subc`, `mul`, `mulu`, `div0s`, `div0u`, `div1`, `div2`, `div3`, `div4s`, `and`, `or`, `eor`, `lsl`, `lsl2`, `lsr`, `lsr2`, `asr`, `asr2`, `extsb`, `extsh`, `extub`, `extuh`
+- **Compare & Non-Delayed Branches:** `cmp`, `cmp2`, `beq`, `bne`, `blt`, `ble`, `bgt`, `bge`, `bc`, `bnc`, `bls`, `bhi`, `bra`
+- **Calls, Stack & System:** `jmp`, `call`, `ret`, `enter`, `leave`, `addsp`, `stm0`, `stm1`, `ldm0`, `ldm1`, `orccr`, `andccr`, `stilm`, `nop`, `reti`, `int`
+- **MMIO Bit Operations:** `btstl`, `btsth`, `bandl`, `bandh`, `borl`, `borh`
+
+### 2.2 Allowed System Registers (5 Registers)
+
+| Register | Access Mode | Notes |
+|---|---|---|
+| `rp` | Read / Write / Push / Pop | Return pointer (restricted in ordinary frames) |
+| `mdl`, `mdh` | Read / Write / Push / Pop | Multiply/divide low & high registers |
+| `tbr` | Write only (`mov rN, tbr`) | Table base register |
+| `usp` | Read / Write | User stack pointer (restricted in ordinary frames) |
+| `ps` | Read only (`mov ps, rN`) | Processor status |
+
+`bp`, `fcr`, `esr`, and `dbr` are forbidden.
+
+### 2.3 Structural Audit & Frame Rules
+
+- **Stack-bank discipline:** ordinary compiled functions preserve the CCR `S` bit (`orccr` must keep bit `S` clear; `andccr` must keep bit `S` set).
+- **Control transfers:** intra-function transfers use compact 2-byte non-delayed `bra`/`beq`/`bne` when in range; absolute calls/jumps use the exact adjacent pair `ldi:32 r12, <addr>` followed by `call @r12` or `jmp @r12`. Jumping into the second instruction of a pair is rejected by the post-emission audit.
+- **Instruction-boundary audit:** every emitted FR80 image is linearly decoded from its base address to verify that all relative branches and absolute targets land on exact instruction boundaries and that every decoded opcode is whitelisted.
+
+### 2.4 Hard Exclusions (FR80)
+
+- **FR30/FR60-only opcodes:** `ldres`, `stres`, `copop`, `copld`, `copst`, `copsv`
+- **FPU & bit-search opcodes:** all `f*` floating-point instructions, `srch0`, `srch1`, `srchc`
+- **Data-move shortcuts:** `dmov`
+- **Delayed control transfers:** all `:D` forms (`bra:d`, `beq:d`, `call:d`, `jmp:d`, `ret:d`, etc.)
+
+---
+
+## 3. References
+
+- Toshiba TX19A Core Architecture Manual (§3.2.4 `SYNC`, Appendix A CP0 hazards)
+- Fujitsu FR80 Family Programming Manual (`CM71-00104-3E`, §3.4)

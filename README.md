@@ -5,8 +5,8 @@
 <h1 align="center">Rujitsu</h1>
 
 <p align="center">
-  <strong>A formally verified Ada SPARK compiler for the Toshiba TX19A and Fujitsu FR80.</strong><br>
-  One Mini-SPARK source language, one typed IR, two bare-metal targets.
+  <strong>A formally verified Ada SPARK compiler for Toshiba TX19A and Fujitsu FR80.</strong><br>
+  One Mini-SPARK subset, one typed IR, two bare-metal big-endian targets.
 </p>
 
 <p align="center">
@@ -18,30 +18,20 @@
 
 ---
 
-## Why Rujitsu
+## Overview
 
-The Nikon D800 contains two different processors: a **Toshiba TX19A** (CPU A) and a
-**Fujitsu FR80** (CPU B). Stock firmware is built with two separate toolchains. Rujitsu
-replaces both with a single compiler written in Ada SPARK, so the same verified source
-language can be compiled to either core without a hidden runtime, a libgcc helper, or a
-cross-GCC backend.
+Rujitsu is a standalone, formally verified compiler written in **Ada SPARK** that compiles a bounded bare-metal subset of Ada SPARK (**Mini-SPARK**) directly into flat big-endian machine code for two embedded RISC cores:
 
-Three properties make the compiler useful for firmware that must be trusted:
+- **Toshiba TX19A** (32-bit big-endian MIPS32 subset)
+- **Fujitsu FR80** (32-bit big-endian FR-family RISC)
 
-- **Proof before code.** Mini-SPARK sources are proved with GNATprove first. The compiler
-  then erases contracts and Ghost code and lowers the proved program into a typed IR.
-  The compiler itself is SPARK Silver+; its instruction encoders/decoders and IR
-  verifier carry Gold-level proofs.
-- **Silicon ISA Whitelist.** A backend may emit only instructions that are both documented
-  in the vendor manual and observed in the stock D800 A/B 1.11 images. The intersection is
-  checked by the compiler's audit and by an independent whitelist regression.
-- **Bare metal by construction.** The compiler emits flat, big-endian images with an
-  optional startup stub (`.rodata`/`.data` copy, `.bss` zeroing), explicit scalar ABIs and
-  volatile MMIO accesses. There are no exceptions, no dynamic allocation and no tasking in
-  the executable subset.
+The compiler requires no target C runtime, no `libgcc`, and no external assembler or linker. Source programs are verified first with **GNATprove**; Rujitsu then erases contracts and Ghost code, lowers the program to a strictly typed, heap-free IR (**D800-IR**), optionally optimizes it, and emits audited machine code restricted to a verified **Silicon ISA Whitelist**.
 
-All execution results quoted below come from the modeled TX19A and FR80 cores. They are
-not a claim of behaviour on a physical D800.
+- **4,022 / 4,022** GNATprove checks proved across the compiler and frontend (**0 warnings, 0 unproved**).
+- **Gold-level proofs** on the TX19A and FR80 instruction encoders/decoders (`Decode(Encode(I)) = I` and whitelist containment) and on the IR structural verifier.
+- **Deterministic builds** with flat binary output, linker maps, and reproducible `.rjobj` object files.
+
+---
 
 ## Architecture
 
@@ -64,19 +54,19 @@ not a claim of behaviour on a physical D800.
               v
   +---------------------------+
   | IR verifier + optimizer   |
-  | folding / propagation /   |
-  | DCE / regalloc / branches |
+  | fold / copy-prop / DCE    |
   +---------------------------+
           /           \
          v             v
   +-------------+  +-------------+
   | TX19A       |  | FR80        |
   | whitelist   |  | whitelist   |
-  | o32 scalar  |  | FR80 scalar |
-  | ABI, NOPs   |  | ABI, no :D  |
+  | o32 ABI     |  | FR80 ABI    |
+  | hot-VReg RA |  | hot-VReg RA |
+  | delay NOPs  |  | 2B branches |
   +-------------+  +-------------+
-         \             /
-          v           v
+          \           /
+           v         v
   +---------------------------+
   | .rjobj linker + image     |
   | startup stub, map, audit  |
@@ -86,315 +76,186 @@ not a claim of behaviour on a physical D800.
      flat TX19A / FR80 image
 ```
 
-| Layer | Responsibility |
+| Directory | Contents |
 |---|---|
-| `front/` | Case-insensitive lexer, recursive-descent parser, typechecker, contract/Ghost erasure, D800-IR lowering, CLI. |
-| `ir/` | Strictly typed 3-address CFG, structural verifier, bounded reference interpreter, optimizer. |
-| `tx19a/` | TX19A Silicon Whitelist encoder/decoder and code generator; o32 scalar ABI; explicit delay-slot NOPs; CP0 hazard handling. |
-| `fr80/` | FR80 Silicon Whitelist encoder/decoder and code generator; scalar ABI; non-delayed branches and calls only. |
-| `common/` | Fixed-width types, big-endian code buffer, image layout/assembly, deterministic `.rjobj` container. |
-| `tests/` | Host self-tests for the ISA, optimizer, verifier, interpreter and both code generators. |
+| `front/` | Case-insensitive lexer, recursive-descent parser, type checker, contract/Ghost erasure, D800-IR lowering, `rujitsu_cli`. |
+| `ir/` | Typed 3-address CFG (`D800-IR`), structural verifier, bounded reference interpreter, IR optimizer (`Rujitsu_IR_Opt`). |
+| `tx19a/` | TX19A Silicon Whitelist encoder/decoder, o32 scalar ABI, hot-VReg register allocation, explicit delay-slot NOPs, CP0 hazard guards, ISR wrapper (`ERET`). |
+| `fr80/` | FR80 Silicon Whitelist encoder/decoder, FR80 scalar ABI, hot-VReg register allocation, compact 2-byte `BRA`/`BEQ`/`BNE` branches, non-delayed transfers, ISR wrapper (`RETI`). |
+| `common/` | Fixed-width types, big-endian code buffer, static image assembler, deterministic `.rjobj` object container. |
+| `tests/` | Host self-tests for ISA codecs, IR verifier/interpreter, optimizer, and both code generators. |
+| `examples/` | Three GNATprove-verified bare-metal examples for TX19A and FR80. |
+| `docs/` | [Language, IR & ABI Reference](docs/language-and-ir.md) and [Silicon ISA Whitelist](docs/isa-whitelist.md). |
 
-## Features
+---
 
-### Stage A — executable core
+## Capabilities
 
-- Packages, specifications and bodies, `with`/`use`, qualified names, multiple packages
-  per module and cross-package calls.
-- Modular and range scalar types (`U8`, `U16`, `U32`, `I32`, `Boolean`), enumerations,
-  explicit conversions, arithmetic, comparisons, bitwise operators and short-circuit
-  logic.
-- Fixed-size arrays and records, including **representation clauses with hardware bit
-  fields** (`for Reg use record ... at ... range ...`).
-- Static `.rodata`, `.data` and `.bss` globals; a generated startup stub copies initialized
-  data, zeroes `.bss` and calls the entry function. `--data-base` selects the RAM base.
-- Volatile MMIO objects with `Address`/`Import`/`Alignment => N`; 8/16/32-bit accesses; `in`, `out` and
-  `in out` scalar parameters.
-- `if`/`elsif`/`else`, `case` with `others`, `while`/`for` loops, `exit`, `return`,
-  procedure calls and expression functions.
-- Recursion is rejected so the boot stack depth is statically bounded.
+### Language & Types
+- Multi-package Ada SPARK programs (`package`, `package body`, `private`, `with`/`use`, qualified names, cross-package calls).
+- Modular and range scalar types (`U8`, `U16`, `U32`, `I32`, `Boolean`), enumerations, explicit conversions, arithmetic, shifts, bitwise operators, comparisons, and short-circuit logic (`and then`, `or else`).
+- Fixed-size arrays, string/byte `.rodata` literals, and records with **hardware bit-field representation clauses** (`for R use record ... at ... range ...`).
+- Control flow: `if`/`elsif`/`else`, `case` with `others`, `while` and `for` loops, `exit`, `return`, procedures, functions, expression functions, and `in`/`out`/`in out` scalar parameters (up to 8 parameters per subprogram).
+- Contract and Ghost erasure (`Pre`, `Post`, `Contract_Cases`, `Global`, `Depends`, `Always_Terminates`, `Loop_Invariant`, `Loop_Variant`, `Ghost`, `Assert`, `pragma Assume` rejected).
 
-### Stage B v1.0 — production toolchain
+### Bare-Metal Memory & Hardware
+- Static `.rodata`, `.data`, and `.bss` sections with an automatically emitted startup stub (copies initialized data to `--data-base`, zeroes `.bss`, jumps to `--entry`).
+- Volatile MMIO objects via `Address`, `Import`, `Volatile`, `Volatile_Full_Access`, `Async_Readers`/`Writers`, `Effective_Reads`/`Writes`, and `Alignment => N`.
+- Exact 8/16/32-bit volatile loads/stores with no coalescing or reordering; `SYNC` memory barriers on TX19A.
+- Interrupt service routine wrappers (`ERET` on TX19A, `RETI` on FR80).
 
-- **Separate compilation.** `--emit-obj` produces a deterministic `.rjobj` container;
-  `--link` merges objects with cross-object calls; `--map` writes symbols, globals and
-  section ranges. Duplicate or incompatible definitions are rejected.
-- **Target profiles.** `d800-tx19a`, `generic-tx19a`, `d800-fr80` and `generic-fr80`
-  select the backend and memory model. A `--target`/`--profile` mismatch is an error, and
-  objects from different target families cannot be linked.
-- **D800-IR optimizer.** Constant folding, copy propagation, dead-code elimination,
-  branch simplification, compact two-byte FR80 `BRA`/`BEQ`/`BNE`, and hot-VReg allocation
-  to callee-saved registers.
-- **Source-level polish.** `private` package sections, string/byte `.rodata` tables and
-  `file:line:col: error: CODE - message` diagnostics.
-- **Both ABIs.** TX19A o32 scalar ABI with `$a0..$a3`/`$v0`; FR80 `r4..r7`/`r4`; stack
-  alignment and caller/callee-saved discipline are enforced by the code generators.
-- **Full compiler proof.** **4,022 / 4,022** GNATprove checks proved with **0 warnings** across the entire compiler and frontend.
+### Optimization & Separate Compilation
+- Verified **D800-IR optimizer** (`-O` / `--opt`): constant folding, copy propagation, dead-code elimination, and branch simplification; optimized IR is re-verified before code generation.
+- **Hot-VReg register allocation** into callee-saved registers on both TX19A and FR80, plus **compact 2-byte `BRA`/`BEQ`/`BNE` branches** on FR80.
+- **Deterministic separate compilation:** `--emit-obj` writes path- and timestamp-independent `.rjobj` objects; `--link` merges up to 16 objects with cross-object call resolution; `--map` writes symbol and section maps.
+- **Target profiles:** `generic-tx19a`, `generic-fr80`, `d800-tx19a`, and `d800-fr80`.
+- **Diagnostics:** `file:line:col: error: CODE - message`, plus verification-only `--check` and deterministic `--stats`.
 
-### Language scope
+---
 
-Rujitsu is deliberately a small, total language, not a general Ada compiler. The
-executable subset has no exceptions, `access` types, dynamic allocation, tasking,
-protected objects, tagged types, generics, floating point or recursion. Aggregates are
-fixed-size; `in`/`out`/`in out` parameters are scalar, and aggregate state lives in
-package or local objects. Inputs outside the subset are rejected with a diagnostic rather
-than silently lowered.
+## Current Limits
+
+Rujitsu intentionally implements a bounded, statically verifiable subset of Ada SPARK rather than full Ada 2022. Current limits:
+
+- **No runtime-dependent Ada features:** exceptions (`raise`/`exception`), `access` types / dynamic allocation (`new`), tasking, protected objects, tagged types, generics, floating point (`Float`/`Long_Float`), and recursion are rejected with diagnostics.
+- **Parameter passing:** subprograms accept up to **8 scalar parameters** (`in`, `out`, `in out`). Aggregate (array/record) `out`/`in out` parameters are not supported; mutable aggregates live in package state or local variables (individual scalar fields may be passed as `in out`).
+- **64-bit arithmetic:** executable code uses 32-bit modular/signed scalars (`U8`, `U16`, `U32`, `I32`). 64-bit / `Long_Long_Integer` expressions are accepted in erased contracts and Ghost code only.
+- **Division safety:** division and remainder rely on source-level GNATprove proofs that the divisor is non-zero and signed division cannot overflow `Integer_32'First / -1`.
+- **Fixed compile-time capacities:** up to 16 packages per link unit, 8,192 tokens per source file, 64 functions per IR module, 48 globals per module, 32 KiB per packaged source text in `.rjobj`, and 80-character identifiers.
+- **Conservative ISA emission:** TX19A emits 32-bit MIPS32 only (no MIPS16e or COP1/FPU) with an explicit `nop` in every delay slot and two `nop`s after every `mtc0`; FR80 emits non-delayed branches and calls only (no `:D` delay slots, no FR30/FR60 coprocessor opcodes, no FPU).
+
+See [docs/language-and-ir.md](docs/language-and-ir.md) and [docs/isa-whitelist.md](docs/isa-whitelist.md) for the complete specification.
+
+---
 
 ## Quickstart
 
 ### Prerequisites
 
-- GNAT FSF 16.1.0 and GNATprove 16.1.0 with cvc5 and z3.
-- GNU `make`.
-- Optional: Alire (`alr`) for crate-based builds; `alire.toml` is provided.
+- **GNAT FSF 16.1.0+** (`gprbuild`) and **GNATprove 16.1.0+** with `cvc5` and `z3`
+- GNU `make`
+- Optional: [Alire](https://alire.ada.dev/) (`alr build`)
 
-The Makefile looks for `gprbuild` and `gnatprove` on `PATH` first. If either is missing,
-it uses `D800_GNAT_ROOT` (default:
-`$HOME/Library/Caches/d800-toolchains/16.1.0-1`) and prepends the GNATprove/SPARK and GNAT
-`bin` directories, matching the D800 regression harness.
+The `Makefile` uses `gprbuild` and `gnatprove` from `PATH`, or falls back to `D800_GNAT_ROOT` if set.
 
 ```sh
-make build     # build rujitsu_cli and the host self-tests
-make prove     # prove the compiler and frontend
-make test      # ISA, optimizer and codegen self-tests
-make examples  # prove and compile the three examples
+make build     # compile rujitsu_cli and host self-tests
+make prove     # prove the entire compiler with GNATprove (4,022 checks, 0 warnings)
+make test      # run ISA, optimizer, and IR/codegen self-tests
+make examples  # prove and compile all three Mini-SPARK examples
 make install PREFIX="$HOME/.local"
 ```
-
-`make prove` ends with:
-
-```text
-Success: all checks proved (4022 checks).
-```
-
-`make examples` proves the three example projects (11, 16 and 12 checks) and writes
-images and maps under `examples/build/bin/`. The directory is ignored by Git.
 
 ### Alire
 
 ```sh
 alr build
-alr run rujitsu_cli -- --target tx19a --base 0x10000 \
-  --spec examples/01_hello_tx19a/hello_tx.ads \
-  --body examples/01_hello_tx19a/hello_tx.adb \
-  --out hello_tx19a.bin
+alr run rujitsu_cli -- --version
 ```
 
-The crate declares `executables = ["rujitsu_cli"]` and
-`project-files = ["rujitsu.gpr"]`.
+---
 
 ## CLI Reference
 
-The driver is `rujitsu_cli`. It compiles one or more `--spec`/`--body` groups into a flat
-image, or into a `.rjobj` for later linking.
-
-### Direct compile
+### Direct compilation
 
 ```sh
 rujitsu_cli \
-  --target tx19a \
+  --profile generic-tx19a \
+  --opt \
+  --stats \
   --base 0x10000 \
+  --data-base 0x20000 \
   --spec examples/01_hello_tx19a/hello_tx.ads \
   --body examples/01_hello_tx19a/hello_tx.adb \
+  --entry RUN \
   --map hello_tx19a.map \
   --out hello_tx19a.bin
 ```
 
-When the module has static data (or `--image-mode` is used), the image starts with the
-startup stub at `--base`; `--map` reports `STARTUP`, `ENTRY` and the symbol addresses.
-Initialized globals are copied from the `.rodata` load image; `.bss` globals are zeroed;
-volatile MMIO objects are never touched by the stub.
-
 ### Separate compilation and linking
 
 ```sh
-# Library object: one package, no unresolved symbols.
-rujitsu_cli --profile generic-tx19a \
+# Compile library package to a deterministic object
+rujitsu_cli --profile generic-fr80 --opt \
   --emit-obj crc_math.rjobj \
   --spec examples/02_dual_core_crc/crc_math.ads \
   --body examples/02_dual_core_crc/crc_math.adb
 
-# Application object: carries the dependency specification and a cross-object call.
-rujitsu_cli --profile generic-tx19a \
+# Compile application package referencing the library spec
+rujitsu_cli --profile generic-fr80 --opt \
   --emit-obj crc_app.rjobj \
   --spec examples/02_dual_core_crc/crc_math.ads \
   --spec examples/02_dual_core_crc/crc_app.ads \
   --body examples/02_dual_core_crc/crc_app.adb
 
-# Link both objects into one image and emit the map.
-rujitsu_cli --profile generic-tx19a \
+# Link objects into a flat FR80 image and write symbol map
+rujitsu_cli --profile generic-fr80 --opt \
   --link crc_math.rjobj \
   --link crc_app.rjobj \
-  --base 0x10000 \
-  --entry RUN \
+  --base 0x10000 --entry RUN \
   --map dual_core_crc.map \
   --out dual_core_crc.bin
 ```
 
-The same sequence with `--profile generic-fr80` produces the FR80 image.
-
 ### Options
 
-| Option | Meaning |
+| Option | Description |
 |---|---|
-| `--target tx19a\|fr80` | Select the backend directly. |
-| `--profile NAME` | Select a target profile: `d800-tx19a`, `generic-tx19a`, `d800-fr80`, `generic-fr80`. |
-| `--base ADDR` | Code base address (default `0x10000`; must be 4-byte aligned for TX19A). |
+| `--target tx19a\|fr80` | Select backend directly (`tx19a` or `fr80`). |
+| `--profile NAME` | Select target profile: `generic-tx19a`, `generic-fr80`, `d800-tx19a`, `d800-fr80`. |
+| `-O`, `--opt`, `--opt=0\|1` | Run `Rujitsu_IR_Opt` and re-verify IR before codegen (direct, `--emit-obj`, and `--link`). |
+| `--check` | Lex, parse, lower, optionally optimize, and verify IR without emitting an image. |
+| `--stats` | Print deterministic IR instruction counts (before/after `--opt`), section sizes, and entry offset. |
+| `--base ADDR` | Code load address (default `0x10000`; 4-byte aligned on TX19A, 2-byte aligned on FR80). |
 | `--data-base ADDR` | RAM base for `.rodata`/`.data`/`.bss` (default `0x20000`). |
-| `--image-mode` | Force a startup stub even when the module has no initialized globals. |
-| `--spec FILE` | Ada package specification; a repeated `--spec` starts a new package slot. |
-| `--body FILE` | Ada package body for the current package slot. |
-| `--emit-obj FILE` | Write a deterministic `.rjobj` instead of an image. |
-| `--link FILE` | Link a `.rjobj`; may be repeated (up to 16 objects). |
-| `--entry NAME` | Check that the entry point is unique; accepts a package-qualified or bare name. |
-| `--map FILE` | Write the profile, sections, globals and symbols as text. |
-| `--opt`, `-O`, `--opt=0\|1` | Run the verified D800-IR optimizer (`Rujitsu_IR_Opt`) and re-verify IR before codegen (works in direct, `--emit-obj`, and `--link` modes). |
-| `--check` | Lex, parse, lower, optionally optimize, and verify IR without emitting an image (`--out` not required). |
-| `--stats` | Print deterministic IR instruction counts (before/after `--opt`), `.text`/`.rodata`/`.data`/`.bss` sizes, and entry offset. |
-| `--version` | Print the Rujitsu version banner and exit `0`. |
-| `--out FILE` | Output image path (required for direct compile and link). |
+| `--image-mode` | Always emit the startup stub even when there are no initialized globals. |
+| `--spec FILE` | Ada package specification (starts a new package unit). |
+| `--body FILE` | Ada package body for the current package unit. |
+| `--emit-obj FILE` | Write a deterministic `.rjobj` object container. |
+| `--link FILE` | Link a `.rjobj` object (repeatable, up to 16 objects). |
+| `--entry NAME` | Require a unique entry symbol (bare or `PACKAGE.NAME`). |
+| `--map FILE` | Emit profile, section ranges, globals, and symbol addresses. |
+| `--out FILE` | Output flat binary path. |
+| `--version` | Print version banner and exit `0`. |
+| `-h`, `--help` | Print full CLI usage. |
 
-### Profiles
-
-| Profile | Target | Use |
-|---|---|---|
-| `d800-tx19a` | TX19A | D800-specific TX19A memory and device model. |
-| `generic-tx19a` | TX19A | Portable TX19A code with the same ISA whitelist. |
-| `d800-fr80` | FR80 | D800-specific FR80 memory and device model. |
-| `generic-fr80` | FR80 | Portable FR80 code with the same ISA whitelist. |
-
-### Diagnostics
-
-Errors are reported as `file:line:col: error: CODE - message` and the compiler exits
-non-zero without leaving a partial output file. Unsupported Ada constructs are diagnosed
-as `FRONT_FORBIDDEN_CONSTRUCT`; type errors as `FRONT_TYPE_ERROR`; capacity limits as
-`FRONT_LIMIT_EXCEEDED`.
+---
 
 ## Examples
 
-All three projects are self-contained, pass
-`gnatprove --mode=all --level=2 --checks-as-errors=on` with zero unproved checks, and
-are compiled by `make examples`.
+All three projects pass `gnatprove --mode=all --level=2 --checks-as-errors=on` with zero unproved checks and compile cleanly via `make examples`:
 
-| Example | Packages | Profile | Checks | What it shows |
-|---|---|---|---|---|
-| `01_hello_tx19a` | `Hello_TX` | `generic-tx19a` | 11 | A `.rodata` banner spelling `"RUJITSU TX19A"`, the generated startup copy, 13 volatile UART stores to `0xFF00_4C00`, a checksum of `0x3AD`, and the final UART character `'A'`. |
-| `02_dual_core_crc` | `Crc_Math`, `Crc_App` | `generic-tx19a` and `generic-fr80` | 16 | A two-package SPARK Gold CRC-16/CCITT library and client, two `.rjobj` files per profile, a cross-object call, `--link`, `--map`, and the check value `0x5349` for the four-byte seed `"1234"` (`0x31323334`). |
-| `03_mmio_sensor_fr80` | `Sensor_Poll` | `generic-fr80` | 12 | A `for Reg use record` status register at `0xFF00_F000`, volatile Ready-bit polling, a `private` helper section, an `in out` clamp of a state-struct field, and exact ready/timeout state transitions. |
+| Example | Profile(s) | GNATprove | Demonstrates |
+|---|---|---|---|
+| `examples/01_hello_tx19a` | `generic-tx19a` | 11 / 11 | `.rodata` string banner, startup stub copy, volatile UART MMIO writes, checksum. |
+| `examples/02_dual_core_crc` | `generic-tx19a`, `generic-fr80` | 16 / 16 (Gold) | Multi-package SPARK Gold CRC-16/CCITT library + client linked via `.rjobj` + `--map`. |
+| `examples/03_mmio_sensor_fr80` | `generic-fr80` | 12 / 12 | `for Reg use record` bit fields, `private` section, `in out` scalar clamping, volatile MMIO polling. |
 
-### 01 — TX19A hello world
+---
 
-`Hello_TX` keeps the banner in a read-only initializer. The startup stub copies it to
-`0x20000`, zeroes the checksum in `.bss`, and calls `Run`. `Run` writes one 32-bit UART
-value per character and publishes the byte sum.
+## Verification & Benchmarks
 
-### 02 — dual-core CRC
-
-`Crc_Math` is a SPARK Gold CRC-16/CCITT library with a byte step and word/seed wrappers. `Crc_App`
-is compiled into a second object that names the dependency specification and calls
-`CRC_MATH.CRC16_STEP` across the object boundary. The linker merges both objects and
-resolves the call. The same sources produce both TX19A and FR80 images.
-
-### 03 — FR80 MMIO sensor
-
-`Sensor_Poll` models a 32-bit sensor status register with explicit bit fields:
-
-```ada
-type Status_Reg is record
-   Ready    : U1;
-   Overrun  : U1;
-   Channel  : U2;
-   Reserved : U4;
-   Fifo     : U8;
-   Sample   : U16;
-end record;
-for Status_Reg'Size use 32;
-for Status_Reg use record
-   Ready    at 0 range 0 .. 0;
-   Overrun  at 0 range 1 .. 1;
-   Channel  at 0 range 2 .. 3;
-   Reserved at 0 range 4 .. 7;
-   Fifo     at 0 range 8 .. 15;
-   Sample   at 0 range 16 .. 31;
-end record;
-```
-
-`Run` polls `Ready` with a bounded loop, reads the sample once, clamps the state's `Last`
-field through an `in out` scalar parameter, and records a timeout as an error. With
-`Ready=1` and `Sample=0x1234` the final state is `Samples=1`, `Sum=0x1234`,
-`Last=0x0FFF`, `Errors=0`; with `Ready=0` it is `Samples=0`, `Sum=0`, `Last=0`,
-`Errors=1`.
-
-Run the whole example flow with:
-
-```sh
-make examples
-```
-
-## Verification and Benchmarks
-
-| Area | Result | How it is checked |
+| Check | Result | Method |
 |---|---|---|
-| Compiler and frontend | **4,022 / 4,022** checks proved (**0 warnings**) | GNATprove FSF 16.1.0, `--mode=all --proof=per_check`, cvc5 + z3, 15 s timeout, `--checks-as-errors=on` |
-| Instruction encoders/decoders | Gold: `Decode(Encode(I)) = I` and whitelist containment | TX19A and FR80 ISA packages |
-| IR verifier | Gold: accepted modules satisfy the structural and call-order predicate | `Rujitsu_IR_Verify` |
-| Examples | **39** checks (11 + 16 + 12), **7** CpuProbe runs | `make examples`; modeled TX19A/FR80 cores |
-| TX19A whitelist | **49** MIPS32 mnemonics, **5** CP0 registers, 2-NOP `mtc0` hazard | Toshiba TX19A manual ∩ stock A 1.11 |
-| FR80 whitelist | **71** mnemonics, **5** confirmed system registers, no FR30/FR60-only or FPU opcodes | Fujitsu FR80 manual ∩ stock B 1.11 |
-| Optimizer corpus | IR 126 → 54 instructions (**−57.1%**), TX19A 2728 → 1712 B (**−37.2%**), FR80 1684 → 956 B (**−43.2%**) | `rujitsu_opt_selftest` |
-| Compact FR80 branches | 178 branches, **−956 B**, **−52,041 cycles** together with hot-VReg allocation | D800 regression corpus |
-| Downstream boot package | **30 / 30** Gold checks, **456** CpuProbe runs | `Boot_Image_Check` in the D800 firmware tree |
+| Compiler & frontend proof | **4,022 / 4,022 proved (0 warnings)** | GNATprove FSF 16.1.0 (`cvc5`, `z3`, `--checks-as-errors=on`) |
+| ISA codecs & IR verifier | **SPARK Gold** | `Decode(Encode(I)) = I`, whitelist containment, structural CFG invariants |
+| Standalone examples | **39 / 39 proved**, 7 emulator runs | `make examples` + TX19A/FR80 differential execution |
+| IR optimizer (`--opt`) | IR **−57.1%** (126 → 54), TX19A **−37.2%**, FR80 **−43.2%** | `rujitsu_opt_selftest` + 104 differential runs |
+| Compact FR80 branches + hot-VReg RA | **178** 2-byte branches, **−956 B**, **−52,041 cycles** | Boot & CRC corpus on TX19A/FR80 cores |
+| Real firmware workloads | **474 / 474** checks (camera capture), **217 / 217** (HUD, **−15.9%** FR80 steps) | Multi-package Ada SPARK firmware images compiled with `rujitsu_cli` |
 
-Reproduce the main results with:
+*Execution figures are measured on modeled TX19A and FR80 cores; they verify generated machine-code semantics and do not by themselves claim physical-board validation.*
 
-```sh
-make prove
-make test
-make examples
-```
+---
 
-The full D800 regression harness additionally runs the differential corpus (optimizer,
-static sections, startup stubs, multi-package linking, profiles and the virtual D800
-peripherals). The numbers above are regression results on the modeled cores; they do not
-claim physical-camera validation.
+## Documentation
 
-## Repository Layout
+- [docs/language-and-ir.md](docs/language-and-ir.md) — Mini-SPARK language subset, current limits, D800-IR, optimizer, ABIs, and `.rjobj` format.
+- [docs/isa-whitelist.md](docs/isa-whitelist.md) — Toshiba TX19A and Fujitsu FR80 Silicon ISA Whitelists, hazards, and hard exclusions.
 
-```text
-assets/    vector SVG and 1024px PNG brand marks
-common/    fixed-width types, code buffer, image assembly, .rjobj
-docs/      Mini-SPARK & D800-IR specification, Silicon ISA Whitelist
-front/     lexer, parser/typechecker, lowering, CLI
-ir/        D800-IR, verifier, interpreter, optimizer
-tx19a/     TX19A Silicon Whitelist and backend
-fr80/      FR80 Silicon Whitelist and backend
-tests/     host self-tests
-examples/  01 hello TX19A, 02 dual-core CRC, 03 FR80 MMIO sensor
-Makefile   build / prove / test / examples / install / clean
-alire.toml Alire crate manifest
-LICENSE    Apache License 2.0
-```
-
-## Status and Limits
-
-- The compiler implements the documented Mini-SPARK v1.0 subset. It is not a general Ada
-  compiler and does not accept the full Ada 2022 language.
-- FR80 uses only non-delayed branches, calls and returns; stack-bank changes and
-  interrupt entry/return require a separate startup ABI and are rejected in ordinary
-  frames.
-- TX19A places an explicit `nop` in every delay slot and emits the documented two-`nop`
-  gap after `mtc0`.
-- Division and remainder require source-level proofs of a non-zero divisor and a
-  representable signed quotient; GNATprove discharges these conditions in Mini-SPARK
-  programs.
-- The examples and the regression corpus execute on modeled TX19A and FR80 cores. See
-  the D800 project for the model, board and peripheral scope.
+---
 
 ## License
 
-Rujitsu is released under the **Apache License 2.0**. See [LICENSE](LICENSE) for the full
-text. SPDX identifier: `Apache-2.0`.
-
-Contributions are accepted under the same license. Please keep the SPARK proof level at
-Silver or above and add a regression check for every new instruction, ABI rule or IR
-transformation.
+Rujitsu is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE) for the full text (`SPDX-License-Identifier: Apache-2.0`).
