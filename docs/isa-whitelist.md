@@ -42,6 +42,10 @@ Rujitsu emits strictly 32-bit big-endian MIPS32 instructions (4-byte aligned, no
 - Coprocessor / FPU instructions (`cop1`/FPU, `cop2`, `cop3`)
 - MIPS16e (`jalx` and compressed 16-bit encodings)
 
+### 1.5 Verification Status (TX19A)
+
+- Gold codec proof (`Decode(Encode(I)) = I` and whitelist containment), stock Nikon D800 A 1.11 whitelist audit, differential TX19A emulation (including coupled dual-CPU A↔B firmware). Physical TX19A silicon execution remains future work.
+
 ---
 
 ## 2. Fujitsu FR80 Backend (`fr80/`)
@@ -81,6 +85,10 @@ Rujitsu emits big-endian 16/32/48-bit FR80 instructions using **non-delayed** co
 - **FPU & bit-search opcodes:** all `f*` floating-point instructions, `srch0`, `srch1`, `srchc`
 - **Data-move shortcuts:** `dmov`
 - **Delayed control transfers:** all `:D` forms (`bra:d`, `beq:d`, `call:d`, `jmp:d`, `ret:d`, etc.)
+
+### 2.5 Verification Status (FR80)
+
+- Gold codec proof (`Decode(Encode(I)) = I` and whitelist containment), stock Nikon D800 B 1.11 whitelist audit, differential FR80 emulation, and **real-silicon execution on Nikon D800 (EXPEED 3 / Fujitsu FR80)** in volatile SDRAM (~24M instructions across 10 bit-exact ISA/ABI/CRC/sort tests and a live 640×480 YUV422 rear-LCD renderer, zero flash writes).
 
 ---
 

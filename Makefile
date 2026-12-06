@@ -1,6 +1,6 @@
 #  Rujitsu -- build, proof, and example entry points.
 #
-#  The toolchain is looked up exactly like tools/run_checks.sh:
+#  The toolchain is located via PATH or D800_GNAT_ROOT:
 #    1. gprbuild and gnatprove from PATH, when both are already available;
 #    2. otherwise D800_GNAT_ROOT (default ~/Library/Caches/d800-toolchains/16.1.0-1)
 #       with the GNATprove/SPARK and GNAT bin directories prepended.

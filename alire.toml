@@ -1,5 +1,5 @@
 name = "rujitsu"
-description = "Formally verified Ada SPARK compiler for the D800 TX19A and FR80 CPUs"
+description = "Formally verified Ada SPARK compiler for Toshiba TX19A and Fujitsu FR80"
 version = "1.0.0"
 licenses = "Apache-2.0"
 authors = ["warhead88"]
