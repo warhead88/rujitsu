@@ -5,7 +5,7 @@ with Rujitsu_Types; use Rujitsu_Types;
 --  decimal and based integer literals, and explicit rejection of forbidden keywords.
 package Rujitsu_Front_Lex with SPARK_Mode, Pure is
 
-   Max_Tokens    : constant := 8192;
+   Max_Tokens    : constant := 16_384;
    Max_Ident_Len : constant := 80;
 
    subtype Token_Count_T is Natural range 0 .. Max_Tokens;
@@ -80,7 +80,7 @@ package Rujitsu_Front_Lex with SPARK_Mode, Pure is
       Err_Line : out Positive;
       Err_Col  : out Positive)
    with
-     Pre  => Src'Length <= 32_768 and then Src'Last < Integer'Last,
+     Pre  => Src'Length <= 65_536 and then Src'Last < Integer'Last,
      Post =>
        (if Status = Lex_OK then
           Stream.Count >= 1

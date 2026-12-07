@@ -1,4 +1,5 @@
 with Ada.Command_Line;
+with Ada.Exceptions;
 with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
 with Rujitsu_Types;     use Rujitsu_Types;
@@ -23,6 +24,7 @@ with Rujitsu_FR80_Codegen;
 --    ./rujitsu/bin/rujitsu_opt_selftest <emit_dir>   (also writes .bin,
 --                                                     cases.tsv, opt_stats.tsv)
 procedure Rujitsu_Opt_Selftest is
+   procedure Run_Main is
    package TX_CG renames Rujitsu_TX19A_Codegen;
    package FR_CG renames Rujitsu_FR80_Codegen;
 
@@ -1118,4 +1120,20 @@ begin
          & ", TX" & Total_TX_Orig'Image & "B ->" & Total_TX_Opt'Image
          & "B, FR" & Total_FR_Orig'Image & "B ->" & Total_FR_Opt'Image & "B");
    end if;
+   end Run_Main;
+
+   task Worker with Storage_Size => 32 * 1024 * 1024;
+
+   task body Worker is
+   begin
+      Run_Main;
+   exception
+      when E : others =>
+         Ada.Text_IO.Put_Line
+           (Ada.Text_IO.Standard_Error,
+            "rujitsu_opt_selftest error: " & Ada.Exceptions.Exception_Information (E));
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+   end Worker;
+begin
+   null;
 end Rujitsu_Opt_Selftest;

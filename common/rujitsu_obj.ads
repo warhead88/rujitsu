@@ -11,10 +11,10 @@ with Rujitsu_Front_Lex; use Rujitsu_Front_Lex;
 --  same sources always produce byte-identical objects.
 package Rujitsu_Obj with SPARK_Mode is
 
-   Max_Obj_Packages : constant := 16;
-   Max_Obj_Symbols  : constant := 48;
-   Max_Obj_Source   : constant := 32_768;
-   Max_Obj_Chars    : constant := 1_114_112;
+   Max_Obj_Packages : constant := 24;
+   Max_Obj_Symbols  : constant := 64;
+   Max_Obj_Source   : constant := 65_536;
+   Max_Obj_Chars    : constant := 2_097_152;
 
    type Target_Kind is (Target_None, Target_TX19A, Target_FR80);
 

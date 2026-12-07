@@ -7,14 +7,14 @@ with Rujitsu_Front_Lex; use Rujitsu_Front_Lex;
 --  mutable Parser_State for clean dataflow and fast GNATprove analysis).
 package Rujitsu_Front_State with SPARK_Mode is
 
-   Max_Types       : constant := 32;
-   Max_Consts      : constant := 64;
-   Max_Locals      : constant := 48;
+   Max_Types       : constant := 64;
+   Max_Consts      : constant := 128;
+   Max_Locals      : constant := 64;
    Max_Loop_Depth  : constant := 8;
    Max_Parse_Depth : constant := 96;
 
-   Max_Packages  : constant := 16;
-   Max_Context   : constant := 16;
+   Max_Packages  : constant := 24;
+   Max_Context   : constant := 24;
 
    subtype Depth_T   is Natural range 0 .. Max_Parse_Depth;
    subtype Type_Idx  is Natural range 0 .. Max_Types - 1;
@@ -38,7 +38,7 @@ package Rujitsu_Front_State with SPARK_Mode is
       Front_Recursion_Detected,
       Front_IR_Verify_Failed);
 
-   subtype Array_Length is U32 range 0 .. Max_Slot_Size;
+   subtype Array_Length is U32 range 0 .. Max_Global_Bytes;
 
    function Storage_Width (Kind : IR_Type) return Mem_Width is
      (case Kind is
@@ -305,6 +305,9 @@ package Rujitsu_Front_State with SPARK_Mode is
    with Global => null;
 
    function Has_With (S : Parser_State; Name : Ident_Name) return Boolean
+   with Global => null;
+
+   function Has_Use (S : Parser_State; Name : Ident_Name) return Boolean
    with Global => null;
 
    procedure Context_With (Stream : Token_Stream; S : in out Parser_State; Name : Ident_Name)

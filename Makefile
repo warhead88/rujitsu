@@ -12,7 +12,7 @@
 
 RUJITSU_DIR := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 GPR         := $(RUJITSU_DIR)/rujitsu.gpr
-CLI         := $(RUJITSU_DIR)/bin/rujitsu_cli
+CLI         := $(RUJITSU_DIR)/bin/rjt
 EXAMPLES    := $(RUJITSU_DIR)/examples
 EXAMPLE_OUT := $(EXAMPLES)/build
 
@@ -49,11 +49,11 @@ all: build
 
 help:
 	@echo "Rujitsu targets:"
-	@echo "  make build     compile rujitsu_cli and the host self-tests"
+	@echo "  make build     compile rjt (rujitsu) and the host self-tests"
 	@echo "  make test      run the ISA, optimizer, and codegen self-tests"
 	@echo "  make prove     prove the whole compiler with GNATprove"
 	@echo "  make examples  prove and compile the three Mini-SPARK examples"
-	@echo "  make install   install rujitsu_cli under \$$PREFIX/bin"
+	@echo "  make install   install rjt and rujitsu symlink under \$$PREFIX/bin"
 	@echo "  make clean     remove build products"
 	@echo ""
 	@echo "GNAT root: $(GNAT_ROOT)"
@@ -64,6 +64,8 @@ build:
 	  exit 1; \
 	}
 	gprbuild -P "$(GPR)" -p
+	ln -sf rjt "$(RUJITSU_DIR)/bin/rujitsu"
+	ln -sf rjt "$(RUJITSU_DIR)/bin/rujitsu_cli"
 
 test: build
 	"$(RUJITSU_DIR)/bin/rujitsu_isa_selftest"
@@ -131,7 +133,8 @@ examples: build
 
 install: build
 	install -d "$(DESTDIR)$(PREFIX)/bin"
-	install -m 755 "$(CLI)" "$(DESTDIR)$(PREFIX)/bin/rujitsu_cli"
+	install -m 755 "$(CLI)" "$(DESTDIR)$(PREFIX)/bin/rjt"
+	ln -sf rjt "$(DESTDIR)$(PREFIX)/bin/rujitsu"
 
 clean:
 	rm -rf "$(RUJITSU_DIR)/obj" "$(RUJITSU_DIR)/bin" "$(EXAMPLE_OUT)"

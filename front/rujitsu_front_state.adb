@@ -112,7 +112,8 @@ package body Rujitsu_Front_State with SPARK_Mode is
 
    function Is_Builtin_Package (Name : Ident_Name) return Boolean is
      (Same_Ident (Name, Make_Ident ("INTERFACES"))
-      or else Same_Ident (Name, Make_Ident ("SYSTEM")));
+      or else Same_Ident (Name, Make_Ident ("SYSTEM"))
+      or else Same_Ident (Name, Make_Ident ("RUJITSU_MEM")));
 
    function Is_Known_Package (S : Parser_State; Name : Ident_Name) return Boolean is
    begin
@@ -133,6 +134,16 @@ package body Rujitsu_Front_State with SPARK_Mode is
       end loop;
       return False;
    end Has_With;
+
+   function Has_Use (S : Parser_State; Name : Ident_Name) return Boolean is
+   begin
+      for I in Context_Idx loop
+         if I < S.Use_Count and then Same_Ident (S.Uses (I), Name) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Has_Use;
 
    procedure Context_With (Stream : Token_Stream; S : in out Parser_State; Name : Ident_Name) is
    begin
@@ -387,7 +398,7 @@ package body Rujitsu_Front_State with SPARK_Mode is
       Elements : Array_Length;
    begin
       Lookup_Type (S, Name, Found, Kind, Elements, Type_Index);
-      pragma Assert (Elements <= Max_Slot_Size);
+      pragma Assert (Elements <= Max_Global_Bytes);
    end Lookup_Type;
 
    procedure Lookup_Type_Canonical
@@ -398,7 +409,7 @@ package body Rujitsu_Front_State with SPARK_Mode is
       Index    : Type_Idx;
    begin
       Lookup_Type (S, Name, Found, Kind, Elements, Index, Canonical);
-      pragma Assert (Elements <= Max_Slot_Size);
+      pragma Assert (Elements <= Max_Global_Bytes);
       pragma Assert (Index <= Type_Idx'Last);
    end Lookup_Type_Canonical;
 
@@ -1437,7 +1448,7 @@ package body Rujitsu_Front_State with SPARK_Mode is
                return;
             end if;
             if not Found or else Lo /= 0 or else Hi < 0
-              or else Hi >= Max_Slot_Size / Universal_Int (Storage_Bytes (Component))
+              or else Hi >= Max_Global_Bytes / Universal_Int (Storage_Bytes (Component))
             then
                Fail (Stream, S, Front_Type_Error);
                return;

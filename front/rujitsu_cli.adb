@@ -1,4 +1,5 @@
 with Ada.Command_Line;
+with Ada.Exceptions;
 with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
 with Rujitsu_Types;         use Rujitsu_Types;
@@ -14,26 +15,26 @@ with Rujitsu_Front_Lower;   use Rujitsu_Front_Lower;
 with Rujitsu_TX19A_Codegen;
 with Rujitsu_FR80_Codegen;
 
---  Standalone host CLI driver for the rujitsu Mini-SPARK v1.0 compiler.
+--  Standalone host CLI driver for the rujitsu Mini-SPARK compiler (`rjt` / `rujitsu`).
 --  Usage:
---    rujitsu_cli --target <tx19a|fr80> --base <addr> --out <file.bin>
---                [--profile <d800-tx19a|generic-tx19a|d800-fr80|generic-fr80>]
---                [--entry <name>] [--spec <file.ads>] --body <file.adb>
---                [--spec <file.ads>] [--body <file.adb> ...]
---                [--map <file.map>] [--opt[=0|1]] [--stats]
+--    rjt --target <tx19a|fr80> --base <addr> --out <file.bin>
+--        [--profile <d800-tx19a|generic-tx19a|d800-fr80|generic-fr80>]
+--        [--entry <name>] [--spec <file.ads>] --body <file.adb>
+--        [--spec <file.ads>] [--body <file.adb> ...]
+--        [--map <file.map>] [--opt[=0|1]] [--stats]
 --
---    rujitsu_cli --target <tx19a|fr80> --emit-obj <out.rjobj>
---                ([--spec <file.ads>] --body <file.adb> ...) [--opt] [--stats]
+--    rjt --target <tx19a|fr80> --emit-obj <out.rjobj>
+--        ([--spec <file.ads>] --body <file.adb> ...) [--opt] [--stats]
 --
---    rujitsu_cli --link <a.rjobj> [--link <b.rjobj> ...] --out <image.bin>
---                [--profile <...>] [--entry <name>] [--map <file.map>]
---                [--opt] [--stats]
+--    rjt --link <a.rjobj> [--link <b.rjobj> ...] --out <image.bin>
+--        [--profile <...>] [--entry <name>] [--map <file.map>]
+--        [--opt] [--stats]
 --
---    rujitsu_cli --check [--target <tx19a|fr80>] [--opt] [--stats]
---                ([--spec <file.ads>] --body <file.adb> ...)
+--    rjt --check [--target <tx19a|fr80>] [--opt] [--stats]
+--        ([--spec <file.ads>] --body <file.adb> ...)
 --
---    rujitsu_cli --version
---    rujitsu_cli --help
+--    rjt --version
+--    rjt --help
 --
 --  Each adjacent --spec/--body group describes one package; a repeated --spec
 --  opens a new package slot, so a specification without a body is possible.
@@ -47,6 +48,7 @@ with Rujitsu_FR80_Codegen;
 --  generation. --check stops after verification (no --out needed), and
 --  --stats prints a deterministic target/IR/section summary.
 procedure Rujitsu_CLI is
+   procedure Run_Main is
    package TX_CG  renames Rujitsu_TX19A_Codegen;
    package FR_CG  renames Rujitsu_FR80_Codegen;
    use type TX_CG.Codegen_Status;
@@ -54,7 +56,7 @@ procedure Rujitsu_CLI is
 
    Max_Path_Len : constant := 512;
    Max_Packages : constant := Rujitsu_Front_Lower.Max_Packages;
-   Max_Objects  : constant := 16;
+   Max_Objects  : constant := 24;
 
    subtype Path_Len_T is Natural range 0 .. Max_Path_Len;
 
@@ -91,7 +93,7 @@ procedure Rujitsu_CLI is
    end Img;
 
    Version_Text : constant String :=
-     "rujitsu 1.0.0 (Mini-SPARK -> D800-IR -> TX19A/FR80, SPARK Silver/Gold verified)";
+     "rjt (rujitsu) 1.1.0 (Mini-SPARK -> D800-IR -> TX19A/FR80, SPARK Silver/Gold verified)";
 
    procedure Put_Help is
       use Ada.Text_IO;
@@ -99,11 +101,11 @@ procedure Rujitsu_CLI is
       Put_Line (Version_Text);
       Put_Line ("");
       Put_Line ("Usage:");
-      Put_Line ("  rujitsu_cli --target <tx19a|fr80> --out <image.bin> [options]");
-      Put_Line ("              [--spec <file.ads>] --body <file.adb> [--body <file.adb> ...]");
-      Put_Line ("  rujitsu_cli --target <tx19a|fr80> --emit-obj <out.rjobj> [options] ...");
-      Put_Line ("  rujitsu_cli --link <a.rjobj> [--link <b.rjobj> ...] --out <image.bin> [options]");
-      Put_Line ("  rujitsu_cli --check [--target <tx19a|fr80>] [--opt] [--stats] ...");
+      Put_Line ("  rjt --target <tx19a|fr80> --out <image.bin> [options]");
+      Put_Line ("      [--spec <file.ads>] --body <file.adb> [--body <file.adb> ...]");
+      Put_Line ("  rjt --target <tx19a|fr80> --emit-obj <out.rjobj> [options] ...");
+      Put_Line ("  rjt --link <a.rjobj> [--link <b.rjobj> ...] --out <image.bin> [options]");
+      Put_Line ("  rjt --check [--target <tx19a|fr80>] [--opt] [--stats] ...");
       Put_Line ("");
       Put_Line ("Options:");
       Put_Line ("  --target <tx19a|fr80>  Select the CPU A (TX19A) or CPU B (FR80) backend.");
@@ -127,12 +129,12 @@ procedure Rujitsu_CLI is
       Put_Line ("  -h, --help             Print this help and exit.");
       Put_Line ("");
       Put_Line ("Examples:");
-      Put_Line ("  rujitsu_cli --target tx19a --spec boot/boot_regions.ads \\");
-      Put_Line ("              --body boot/boot_regions.adb --out boot_regions.bin");
-      Put_Line ("  rujitsu_cli --target fr80 -O --stats --spec pkg.ads --body pkg.adb --out pkg.bin");
-      Put_Line ("  rujitsu_cli --check --opt --body pkg.adb");
-      Put_Line ("  rujitsu_cli --target tx19a --emit-obj a.rjobj --body pkg.adb");
-      Put_Line ("  rujitsu_cli --link a.rjobj --link b.rjobj --out image.bin --stats");
+      Put_Line ("  rjt --target tx19a --spec boot/boot_regions.ads \\");
+      Put_Line ("      --body boot/boot_regions.adb --out boot_regions.bin");
+      Put_Line ("  rjt --target fr80 -O --stats --spec pkg.ads --body pkg.adb --out pkg.bin");
+      Put_Line ("  rjt --check --opt --body pkg.adb");
+      Put_Line ("  rjt --target tx19a --emit-obj a.rjobj --body pkg.adb");
+      Put_Line ("  rjt --link a.rjobj --link b.rjobj --out image.bin --stats");
    end Put_Help;
 
    function Count_IR_Instructions (M : IR_Module) return Natural is
@@ -322,7 +324,7 @@ procedure Rujitsu_CLI is
       while not End_Of_File (F) loop
          if Src.Len = Max_Source_Len then
             Close (F);
-            raise Constraint_Error with "Source file exceeds 32768 bytes: " & Path;
+            raise Constraint_Error with "Source file exceeds " & Img (Max_Source_Len) & " bytes: " & Path;
          end if;
          U8'Read (S, B);
          Src.Len := Src.Len + 1;
@@ -1377,4 +1379,23 @@ begin
          Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
       end if;
    end;
+   end Run_Main;
+
+   --  Run the driver on a dedicated 32 MiB stack so full-capacity (64 KiB
+   --  globals, 24 packages, 64 functions) SPARK-verified fixed-size IR and
+   --  token-stream frames work portably across macOS, Linux and Windows.
+   task Worker with Storage_Size => 32 * 1024 * 1024;
+
+   task body Worker is
+   begin
+      Run_Main;
+   exception
+      when E : others =>
+         Ada.Text_IO.Put_Line
+           (Ada.Text_IO.Standard_Error,
+            "rjt internal error: " & Ada.Exceptions.Exception_Information (E));
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+   end Worker;
+begin
+   null;
 end Rujitsu_CLI;

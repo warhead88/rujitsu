@@ -5,18 +5,19 @@ with Rujitsu_Types; use Rujitsu_Types;
 --  Fixed-capacity, heap-free, 32-bit big-endian semantics per docs/mini-spark-spec.md.
 package Rujitsu_IR with SPARK_Mode, Pure is
 
-   Max_Funcs      : constant := 48;
+   Max_Funcs        : constant := 64;
    --  Stage A ABI: four register parameters plus four stack parameters on
    --  both TX19A (o32 $a0..$a3 + 16($sp)..28($sp)) and FR80 (R4..R7 +
    --  0($sp)..12($sp)).
-   Max_Params     : constant := 8;
-   Max_VRegs      : constant := 128;
-   Max_Slots      : constant := 32;
-   Max_Blocks     : constant := 96;
-   Max_Insts      : constant := 384;
-   Max_Globals    : constant := 64;
-   Max_Slot_Size  : constant := 4096;
-   Max_Init_Bytes : constant := 8192;
+   Max_Params       : constant := 8;
+   Max_VRegs        : constant := 128;
+   Max_Slots        : constant := 32;
+   Max_Blocks       : constant := 128;
+   Max_Insts        : constant := 512;
+   Max_Globals      : constant := 128;
+   Max_Slot_Size    : constant := 4096;
+   Max_Global_Bytes : constant := 65_536;
+   Max_Init_Bytes   : constant := 65_536;
 
    subtype Func_Count_T   is Natural range 0 .. Max_Funcs;
    subtype Func_Id        is Natural range 0 .. Max_Funcs - 1;

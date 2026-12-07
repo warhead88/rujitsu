@@ -1,13 +1,13 @@
 # Mini-SPARK Language, D800-IR, and ABI Reference
 
-This document specifies the current language subset, intermediate representation, optimization passes, target ABIs, and object format implemented by **Rujitsu 1.0**.
+This document specifies the current language subset, intermediate representation, optimization passes, target ABIs, and object format implemented by **Rujitsu 1.1**.
 
 ---
 
 ## 1. Design Principles
 
 1. **Proof before compilation.** Programs are proved on the host with **GNATprove** (`--mode=all`) before code generation. Rujitsu erases specification contracts and Ghost code and compiles only the executable core.
-2. **Heap-free, bounded compiler.** All frontend, IR, optimizer, and backend data structures use fixed-capacity arrays with no dynamic allocation and no exceptions, allowing the compiler itself to be proved at SPARK Silver+ / Gold (**4,022 / 4,022** checks, **0 warnings**).
+2. **Heap-free, bounded compiler.** All frontend, IR, optimizer, and backend data structures use fixed-capacity arrays with no dynamic allocation and no exceptions, allowing the compiler itself to be proved at SPARK Silver+ / Gold (**4,045 / 4,045** checks, **0 warnings**).
 3. **Silicon ISA Whitelist.** Neither backend may emit an instruction outside the verified intersection of vendor manuals and silicon-confirmed encodings (see [isa-whitelist.md](isa-whitelist.md)).
 4. **No hidden runtime.** Compiled images are self-contained big-endian flat binaries with optional startup stubs (`.rodata`/`.data` initialization and `.bss` zeroing).
 
@@ -17,7 +17,7 @@ This document specifies the current language subset, intermediate representation
 
 ### 2.1 Supported Constructs
 
-- **Program structure:** `package`, `package body`, `private` sections, `with` and `use` clauses, qualified names (`Pkg.Name`), multi-package builds (up to 16 packages), and separate compilation via `.rjobj`.
+- **Program structure:** `package`, `package body`, `private` sections, `with` and `use` clauses, qualified names (`Pkg.Name`), multi-package builds (up to 24 packages), and separate compilation via `.rjobj`.
 - **Scalar types:**
   - Modular types (`mod 2**8`, `mod 2**16`, `mod 2**32`), standard aliases `U8`, `U16`, `U32`.
   - Signed 32-bit integers (`I32`, `Integer`) and bounded range subtypes.
@@ -50,8 +50,9 @@ This document specifies the current language subset, intermediate representation
   - `while` loops, `for I in Lo .. Hi` / `for I in reverse Lo .. Hi` loops, `exit`, `exit when`
   - Procedure calls and `return`
 - **Hardware & MMIO objects:**
-  - Static globals in `.rodata` (constants), `.data` (initialized variables), and `.bss` (zero-initialized variables).
+  - Static globals in `.rodata` (constants), `.data` (initialized variables), and `.bss` (zero-initialized variables), with fixed arrays up to **64 KiB** each.
   - Memory-mapped objects using `Import`, `Address => System'To_Address (...)`, `Volatile`, `Volatile_Full_Access`, `Async_Readers`, `Async_Writers`, `Effective_Reads`, `Effective_Writes`, and `Alignment => N`.
+  - Dynamic base-address volatile memory and barrier intrinsics via `with Rujitsu_Mem;` (`Read_U8`/`Read_U16`/`Read_U32`, `Write_U8`/`Write_U16`/`Write_U32`, `Barrier_MMIO`), paired with [`lib/rujitsu_mem.ads`](../lib/rujitsu_mem.ads) so GNATprove verifies 2/4-byte alignment preconditions while Rujitsu lowers calls directly to single volatile loads/stores and `SYNC` barriers without assembly trampolines.
   - `Alignment => N` is validated as a positive 32-bit integer constant and erased during lowering so the same declaration satisfies GNATprove's address-clause alignment checks while the backend derives exact access width (`8`/`16`/`32` bit) from the object type.
 - **Erased verification constructs:**
   - Aspects: `SPARK_Mode`, `Pure`, `Pre`, `Post`, `Contract_Cases`, `Global`, `Depends`, `Always_Terminates`, `Subprogram_Variant`, `Ghost`.
@@ -69,7 +70,7 @@ Rujitsu diagnoses unsupported features with `file:line:col: error: CODE - messag
 | Direct or mutual recursion | Rejected so boot stack depth is statically bounded |
 | Non-scalar `out` / `in out` parameters | Not supported; keep mutable arrays/records in package or local state and pass scalar fields as `in out` |
 | 64-bit executable arithmetic (`U64` / `Long_Long_Integer`) | Allowed in erased contracts/Ghost code only; executable code is 32-bit |
-| Compile-time capacity limits | Max 16 packages, 8,192 tokens/file, 64 functions/module, 48 globals/module, 8 parameters/subprogram, 32 KiB source/unit in `.rjobj`, 80-char identifiers |
+| Compile-time capacity limits | Max 24 packages, 16,384 tokens/file, 64 functions/module (128 blocks, 512 IR insts/function), 128 globals/module, 64 KiB global arrays & initializer pool (4 KiB local stack slot), 128 KiB code buffer, 8 parameters/subprogram, 64 KiB source/unit in `.rjobj`, 80-char identifiers |
 
 ---
 

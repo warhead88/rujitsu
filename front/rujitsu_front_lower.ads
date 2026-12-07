@@ -29,7 +29,7 @@ package Rujitsu_Front_Lower with SPARK_Mode is
       Global_Names  : Global_Name_Array := (others => Empty_Ident);
    end record;
 
-   Max_Source_Len : constant := 32_768;
+   Max_Source_Len : constant := 65_536;
    subtype Source_Len is Natural range 0 .. Max_Source_Len;
    Max_Packages   : constant := Rujitsu_Front_State.Max_Packages;
    subtype Package_Index is Rujitsu_Front_State.Package_Idx;
@@ -56,9 +56,9 @@ package Rujitsu_Front_Lower with SPARK_Mode is
       Result   : out Compile_Result)
    with
      Global => null,
-     Pre    => Spec_Src'Length <= 32_768
+     Pre    => Spec_Src'Length <= 65_536
        and then Spec_Src'Last < Integer'Last
-       and then Body_Src'Length <= 32_768
+       and then Body_Src'Length <= 65_536
        and then Body_Src'Last < Integer'Last,
      Post   =>
        (if Result.Err = Front_OK then Is_Valid_Module (Module));

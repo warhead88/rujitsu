@@ -281,6 +281,61 @@ package body Rujitsu_Front_Lower with SPARK_Mode is
       end if;
    end Shift_Operator;
 
+   type Mem_Read_Kind is (Mem_Read_None, Mem_Read_U8, Mem_Read_U16, Mem_Read_U32);
+   type Mem_Write_Kind is (Mem_Write_None, Mem_Write_U8, Mem_Write_U16, Mem_Write_U32, Mem_Barrier);
+
+   function Match_Mem_Read (S : Parser_State; Name : Ident_Name) return Mem_Read_Kind is
+      Text : constant String := Name.Text (1 .. Name.Len);
+   begin
+      if Has_With (S, Make_Ident ("RUJITSU_MEM")) then
+         if Text = "RUJITSU_MEM.READ_U8" then
+            return Mem_Read_U8;
+         elsif Text = "RUJITSU_MEM.READ_U16" then
+            return Mem_Read_U16;
+         elsif Text = "RUJITSU_MEM.READ_U32" then
+            return Mem_Read_U32;
+         end if;
+      end if;
+      if Has_Use (S, Make_Ident ("RUJITSU_MEM")) then
+         if Text = "READ_U8" then
+            return Mem_Read_U8;
+         elsif Text = "READ_U16" then
+            return Mem_Read_U16;
+         elsif Text = "READ_U32" then
+            return Mem_Read_U32;
+         end if;
+      end if;
+      return Mem_Read_None;
+   end Match_Mem_Read;
+
+   function Match_Mem_Stmt (S : Parser_State; Name : Ident_Name) return Mem_Write_Kind is
+      Text : constant String := Name.Text (1 .. Name.Len);
+   begin
+      if Has_With (S, Make_Ident ("RUJITSU_MEM")) then
+         if Text = "RUJITSU_MEM.WRITE_U8" then
+            return Mem_Write_U8;
+         elsif Text = "RUJITSU_MEM.WRITE_U16" then
+            return Mem_Write_U16;
+         elsif Text = "RUJITSU_MEM.WRITE_U32" then
+            return Mem_Write_U32;
+         elsif Text = "RUJITSU_MEM.BARRIER_MMIO" then
+            return Mem_Barrier;
+         end if;
+      end if;
+      if Has_Use (S, Make_Ident ("RUJITSU_MEM")) then
+         if Text = "WRITE_U8" then
+            return Mem_Write_U8;
+         elsif Text = "WRITE_U16" then
+            return Mem_Write_U16;
+         elsif Text = "WRITE_U32" then
+            return Mem_Write_U32;
+         elsif Text = "BARRIER_MMIO" then
+            return Mem_Barrier;
+         end if;
+      end if;
+      return Mem_Write_None;
+   end Match_Mem_Stmt;
+
    procedure Emit_Ada_Shift
      (Stream : Token_Stream;
       S      : in out Parser_State;
@@ -797,6 +852,44 @@ package body Rujitsu_Front_Lower with SPARK_Mode is
                      return;
                   end;
                end if;
+
+               declare
+                  Mem_Rd : constant Mem_Read_Kind := Match_Mem_Read (S, Name);
+               begin
+                  if not Declared
+                    and then Mem_Rd /= Mem_Read_None
+                    and then Cur_Tok (Stream, S).Kind = Tok_LParen
+                  then
+                     declare
+                        Addr_V : Expr_Val;
+                        Ptr_R, Out_R : VReg_Id;
+                        Dst_T : constant IR_Type :=
+                          (case Mem_Rd is
+                              when Mem_Read_U8  => Ty_U8,
+                              when Mem_Read_U16 => Ty_U16,
+                              when others       => Ty_U32);
+                        W : constant Mem_Width :=
+                          (case Mem_Rd is
+                              when Mem_Read_U8  => Width_8,
+                              when Mem_Read_U16 => Width_16,
+                              when others       => Width_32);
+                     begin
+                        Advance (Stream, S);
+                        Parse_Expr (Stream, S, Module, Depth - 1, Addr_V);
+                        Expect (Stream, S, Tok_RParen);
+                        Coerce_To_Type (Stream, S, Module, Addr_V, Ty_U32);
+                        if S.Err /= Front_OK then
+                           return;
+                        end if;
+                        Alloc_VReg (Stream, S, Module, Ty_Addr32, Ptr_R);
+                        Emit_IR (Stream, S, Module, Make_Cast (Ptr_R, Cast_Bitcast32, Addr_V.Reg));
+                        Alloc_VReg (Stream, S, Module, Dst_T, Out_R);
+                        Emit_IR (Stream, S, Module, Make_Load (Out_R, W, Ptr_R, Is_Volatile => True));
+                        Res := (Reg => Out_R, Kind => Dst_T, others => <>);
+                        return;
+                     end;
+                  end if;
+               end;
 
                declare
                   Is_T  : Boolean;
@@ -2131,69 +2224,120 @@ package body Rujitsu_Front_Lower with SPARK_Mode is
                      begin
                         Lookup_Func (S, Name, Found, F_Id);
                         if not Found then
-                           Fail (Stream, S, Front_Undefined_Symbol);
-                           return;
-                        end if;
-                        if S.Funcs (F_Id).Has_Return then
-                           Fail (Stream, S, Front_Type_Error);
-                           return;
-                        end if;
-                        if Cur_Tok (Stream, S).Kind = Tok_LParen then
-                           Advance (Stream, S);
-                           if Cur_Tok (Stream, S).Kind = Tok_RParen then
-                              Fail (Stream, S, Front_Syntax_Error);
-                              return;
-                           else
-                              while S.Err = Front_OK and then S.Pos + 1 < Stream.Count loop
-                                 pragma Loop_Invariant (S.Pos >= S.Pos'Loop_Entry);
-                                 pragma Loop_Variant (Increases => S.Pos);
+                           declare
+                              Mem_Wr : constant Mem_Write_Kind := Match_Mem_Stmt (S, Name);
+                           begin
+                              if Mem_Wr = Mem_Barrier then
+                                 if Cur_Tok (Stream, S).Kind = Tok_LParen then
+                                    Fail (Stream, S, Front_Syntax_Error);
+                                    return;
+                                 end if;
+                                 Expect (Stream, S, Tok_Semi);
+                                 if S.Err /= Front_OK then
+                                    return;
+                                 end if;
+                                 Emit_IR (Stream, S, Module, Make_Barrier (Barrier_MMIO));
+                              elsif Mem_Wr /= Mem_Write_None then
                                  declare
-                                    P0    : constant Token_Index := S.Pos;
-                                    A_Reg : VReg_Id;
-                                    C_Reg : VReg_Id;
-                                    C_Kind : IR_Type;
-                                    C_Has : Boolean;
+                                    Addr_V, Val_V : Expr_Val;
+                                    Ptr_R : VReg_Id;
+                                    Val_T : constant IR_Type :=
+                                      (case Mem_Wr is
+                                          when Mem_Write_U8  => Ty_U8,
+                                          when Mem_Write_U16 => Ty_U16,
+                                          when others        => Ty_U32);
+                                    W : constant Mem_Width :=
+                                      (case Mem_Wr is
+                                          when Mem_Write_U8  => Width_8,
+                                          when Mem_Write_U16 => Width_16,
+                                          when others        => Width_32);
                                  begin
-                                    if ACnt = Max_Params or else ACnt >= S.Funcs (F_Id).Param_Count then
-                                       Fail (Stream, S, Front_Type_Error);
-                                       return;
-                                    end if;
-                                    Parse_Actual_Argument
-                                      (Stream, S, Module, F_Id, ACnt, Depth - 1,
-                                       A_Reg, C_Reg, C_Kind, C_Has);
+                                    Expect (Stream, S, Tok_LParen);
+                                    Parse_Expr (Stream, S, Module, Depth - 1, Addr_V);
+                                    Expect (Stream, S, Tok_Comma);
+                                    Parse_Expr (Stream, S, Module, Depth - 1, Val_V);
+                                    Expect (Stream, S, Tok_RParen);
+                                    Expect (Stream, S, Tok_Semi);
+                                    Coerce_To_Type (Stream, S, Module, Addr_V, Ty_U32);
+                                    Coerce_To_Type (Stream, S, Module, Val_V, Val_T);
                                     if S.Err /= Front_OK then
                                        return;
                                     end if;
-                                    Args (ACnt) := A_Reg;
-                                    Copy_Regs (ACnt) := C_Reg;
-                                    Copy_Kinds (ACnt) := C_Kind;
-                                    Has_Copy (ACnt) := C_Has;
-                                    ACnt := ACnt + 1;
-                                    if Cur_Tok (Stream, S).Kind = Tok_Comma then
-                                       Advance (Stream, S);
-                                    else
-                                       exit;
-                                    end if;
-                                    exit when S.Pos <= P0;
+                                    Alloc_VReg (Stream, S, Module, Ty_Addr32, Ptr_R);
+                                    Emit_IR
+                                      (Stream, S, Module,
+                                       Make_Cast (Ptr_R, Cast_Bitcast32, Addr_V.Reg));
+                                    Emit_IR
+                                      (Stream, S, Module,
+                                       Make_Store (W, Ptr_R, Val_V.Reg, Is_Volatile => True));
                                  end;
-                              end loop;
+                              else
+                                 Fail (Stream, S, Front_Undefined_Symbol);
+                                 return;
+                              end if;
+                           end;
+                        else
+                           if S.Funcs (F_Id).Has_Return then
+                              Fail (Stream, S, Front_Type_Error);
+                              return;
                            end if;
-                           Expect (Stream, S, Tok_RParen);
-                        end if;
-                        Expect (Stream, S, Tok_Semi);
-                        if ACnt /= S.Funcs (F_Id).Param_Count then
-                           Fail (Stream, S, Front_Type_Error);
-                           return;
-                        end if;
-                        Emit_IR (Stream, S, Module, Make_Call (False, 0, F_Id, ACnt, Args));
-                        for P in Param_Index loop
-                           if P < ACnt and then Has_Copy (P) then
-                              Emit_IR
-                                (Stream, S, Module,
-                                 Make_Load (Copy_Regs (P), Storage_Width (Copy_Kinds (P)),
-                                            Args (P)));
+                           if Cur_Tok (Stream, S).Kind = Tok_LParen then
+                              Advance (Stream, S);
+                              if Cur_Tok (Stream, S).Kind = Tok_RParen then
+                                 Fail (Stream, S, Front_Syntax_Error);
+                                 return;
+                              else
+                                 while S.Err = Front_OK and then S.Pos + 1 < Stream.Count loop
+                                    pragma Loop_Invariant (S.Pos >= S.Pos'Loop_Entry);
+                                    pragma Loop_Variant (Increases => S.Pos);
+                                    declare
+                                       P0    : constant Token_Index := S.Pos;
+                                       A_Reg : VReg_Id;
+                                       C_Reg : VReg_Id;
+                                       C_Kind : IR_Type;
+                                       C_Has : Boolean;
+                                    begin
+                                       if ACnt = Max_Params or else ACnt >= S.Funcs (F_Id).Param_Count then
+                                          Fail (Stream, S, Front_Type_Error);
+                                          return;
+                                       end if;
+                                       Parse_Actual_Argument
+                                         (Stream, S, Module, F_Id, ACnt, Depth - 1,
+                                          A_Reg, C_Reg, C_Kind, C_Has);
+                                       if S.Err /= Front_OK then
+                                          return;
+                                       end if;
+                                       Args (ACnt) := A_Reg;
+                                       Copy_Regs (ACnt) := C_Reg;
+                                       Copy_Kinds (ACnt) := C_Kind;
+                                       Has_Copy (ACnt) := C_Has;
+                                       ACnt := ACnt + 1;
+                                       if Cur_Tok (Stream, S).Kind = Tok_Comma then
+                                          Advance (Stream, S);
+                                       else
+                                          exit;
+                                       end if;
+                                       exit when S.Pos <= P0;
+                                    end;
+                                 end loop;
+                              end if;
+                              Expect (Stream, S, Tok_RParen);
                            end if;
-                        end loop;
+                           Expect (Stream, S, Tok_Semi);
+                           if ACnt /= S.Funcs (F_Id).Param_Count then
+                              Fail (Stream, S, Front_Type_Error);
+                              return;
+                           end if;
+                           Emit_IR (Stream, S, Module, Make_Call (False, 0, F_Id, ACnt, Args));
+                           for P in Param_Index loop
+                              if P < ACnt and then Has_Copy (P) then
+                                 Emit_IR
+                                   (Stream, S, Module,
+                                    Make_Load (Copy_Regs (P), Storage_Width (Copy_Kinds (P)),
+                                               Args (P)));
+                              end if;
+                           end loop;
+                        end if;
                      end;
                   end if;
                end;
@@ -2578,7 +2722,10 @@ package body Rujitsu_Front_Lower with SPARK_Mode is
                                        F     : IR_Function renames Module.Funcs (Fi);
                                        Bytes : constant U32 := Storage_Bytes (Var_T);
                                     begin
-                                       if F.Slot_Count = Max_Slots then
+                                       if F.Slot_Count = Max_Slots
+                                         or else (Layout.Count = 0
+                                                  and then Elements > Max_Slot_Size / Bytes)
+                                       then
                                           Fail (Stream, S, Front_Limit_Exceeded);
                                           return;
                                        end if;

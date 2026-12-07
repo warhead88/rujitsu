@@ -1,10 +1,10 @@
 name = "rujitsu"
 description = "Formally verified Ada SPARK compiler for Toshiba TX19A and Fujitsu FR80"
-version = "1.0.0"
+version = "1.1.0"
 licenses = "Apache-2.0"
 authors = ["warhead88"]
 maintainers = ["warhead88 <warhead88@users.noreply.github.com>"]
 maintainers-logins = ["warhead88"]
 website = "https://github.com/warhead88/rujitsu"
-executables = ["rujitsu_cli"]
+executables = ["rjt"]
 project-files = ["rujitsu.gpr"]

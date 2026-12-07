@@ -130,7 +130,7 @@ package body Rujitsu_Front_Lex with SPARK_Mode is
       Val  : out U32;
       OK   : out Boolean)
    with
-     Pre  => Src'Length <= 32_768
+     Pre  => Src'Length <= 65_536
        and then Src'Last < Integer'Last
        and then Pos in Src'Range
        and then Is_Digit (Src (Pos)),

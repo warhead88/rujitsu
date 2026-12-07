@@ -3,7 +3,7 @@ with Rujitsu_Types; use Rujitsu_Types;
 --  Fixed-capacity big-endian machine-code buffer shared by TX19A and FR80 backends.
 package Rujitsu_Code_Buf with SPARK_Mode, Pure is
 
-   Max_Code_Bytes : constant := 65_536;
+   Max_Code_Bytes : constant := 131_072;
 
    subtype Code_Length is Natural range 0 .. Max_Code_Bytes;
    subtype Code_Index  is Natural range 0 .. Max_Code_Bytes - 1;

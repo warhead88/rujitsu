@@ -1,4 +1,5 @@
 with Ada.Command_Line;
+with Ada.Exceptions;
 with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
 with Rujitsu_Types;         use Rujitsu_Types;
@@ -19,6 +20,7 @@ with Rujitsu_Image;
 --    ./rujitsu/bin/rujitsu_codegen_selftest              (in-process checks only)
 --    ./rujitsu/bin/rujitsu_codegen_selftest <emit_dir>   (also writes TX/FR .bin + cases.tsv)
 procedure Rujitsu_Codegen_Selftest is
+   procedure Run_Main is
    package TX_ISA renames Rujitsu_TX19A_ISA;
    package TX_CG  renames Rujitsu_TX19A_Codegen;
    package FR_ISA renames Rujitsu_FR80_ISA;
@@ -1944,4 +1946,20 @@ begin
       raise Program_Error with "Rujitsu codegen selftest failed";
    end if;
    Ada.Text_IO.Put_Line ("Rujitsu IR/verifier/interp/codegen selftest passed (TX19A + FR80)");
+   end Run_Main;
+
+   task Worker with Storage_Size => 32 * 1024 * 1024;
+
+   task body Worker is
+   begin
+      Run_Main;
+   exception
+      when E : others =>
+         Ada.Text_IO.Put_Line
+           (Ada.Text_IO.Standard_Error,
+            "rujitsu_codegen_selftest error: " & Ada.Exceptions.Exception_Information (E));
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+   end Worker;
+begin
+   null;
 end Rujitsu_Codegen_Selftest;
